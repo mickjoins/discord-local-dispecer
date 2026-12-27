@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Discord Bridge — Test Results v0.0.2</title>
+  <title>Discord Bridge — Test Results v0.0.3</title>
   <style>
     :root { color-scheme: light dark; }
     body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; max-width: 920px; margin: 2rem auto; padding: 0 1.25rem; }
@@ -25,9 +25,10 @@
 <body>
   <header>
     <h1>🧪 Discord Bridge — Test Results</h1>
-    <p>Rezultatele verificărilor efectuate pentru tag-ul <strong><code>v0.0.2</code></strong> înainte de publicarea
-      <a href="https://github.com/peviitor-ro/discord-local-dispecer/releases/tag/v0.0.2">GitHub Release v0.0.2</a>.
-      Pentru funcționalități și issue-uri, vezi <a href="Changes.html">Changes.html</a>.</p>
+    <p>Rezultatele verificărilor efectuate pentru tag-ul <strong><code>v0.0.3</code></strong> înainte de publicarea
+      <a href="https://github.com/peviitor-ro/discord-local-dispecer/releases/tag/v0.0.3">GitHub Release v0.0.3</a>.
+      Pentru funcționalități și issue-uri, vezi <a href="Changes.html">Changes.html</a>;
+      pentru snapshot-ul precedent, vezi <a href="https://github.com/peviitor-ro/discord-local-dispecer/blob/v0.0.2/docs/TestResults.html">TestResults.html la v0.0.2</a>.</p>
   </header>
 
   <main>
@@ -35,32 +36,26 @@
       <h2>Versiune testată</h2>
       <table>
         <tbody>
-          <tr><th>Tag</th><td><code>v0.0.2</code></td></tr>
-          <tr><th>Commit</th><td><code>16741bda02af1c32a9f30e0fb0537992e98b0d21</code></td></tr>
-          <tr><th>Data testului</th><td>26 decembrie 2026</td></tr>
-          <tr><th>Scope</th><td>Instalare interactivă cu chei reale, serviciu <code>systemd</code>, Discord + GroqCloud</td></tr>
-          <tr><th>Rezultat</th><td><strong>✅ Toate verificările au trecut</strong> — release-ul v0.0.2 a fost publicat; issue <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/28">#28</a> închis.</td></tr>
+          <tr><th>Tag</th><td><code>v0.0.3</code></td></tr>
+          <tr><th>Commit</th><td><code>38cb96d0601c3c322c42f2482ecdf752f9c1beb7</code></td></tr>
+          <tr><th>Data testului</th><td>27 decembrie 2026</td></tr>
+          <tr><th>Scope</th><td>Upgrade de la <code>v0.0.2</code> cu <code>install.sh --upgrade</code>, OpenRouter integrat ca provider prioritar cu fallback la GroqCloud, serviciu <code>systemd</code>, Discord + filtrul de mențiuni</td></tr>
+          <tr><th>Rezultat</th><td><strong>✅ Toate verificările au trecut</strong> — release-ul <code>v0.0.3</code> validat, issue <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/75">#75</a> închis.</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="masina">
-      <h2>Mașina de test (fără <code>sudo</code>)</h2>
-      <p class="info">Datele au fost colectate direct pe dispozitivul unde s-a făcut instalarea, folosind doar comenzi de utilizator
-        (<code>uname</code>, <code>/etc/os-release</code>, <code>/proc/device-tree/model</code>, <code>lscpu</code>,
-        <code>free</code>, <code>df</code>, <code>python3 --version</code>, <code>uv --version</code>, <code>systemctl status/is-active</code>).
-        Nu au fost citite sau afișate tokenuri, chei API sau alte date sensibile.</p>
+      <h2>Mașina de test (Raspberry Pi 4)</h2>
+      <p class="info">Upgrade-ul și testele Discord au fost rulate direct pe Raspberry Pi, în terminal real (TTY), fără a afișa sau partaja tokenuri, chei API sau alte date sensibile. Configurările locale existente (<code>.env</code>, <code>providers/groq.env</code>, <code>rol_agent.info</code>) au fost păstrate intacte.</p>
       <table>
         <tbody>
           <tr><th>Hardware</th><td>Raspberry Pi 4 Model B Rev 1.4</td></tr>
           <tr><th>CPU</th><td>ARM Cortex-A72, 4 nuclee, <code>aarch64</code></td></tr>
           <tr><th>Memorie</th><td>7.6 GiB total</td></tr>
-          <tr><th>Stocare</th><td>58 GB (<code>/dev/mmcblk0p2</code>, card SD), 52% folosit</td></tr>
+          <tr><th>Stocare</th><td>58 GB (card SD), 52% folosit</td></tr>
           <tr><th>SO</th><td>Debian GNU/Linux 13 (trixie)</td></tr>
-          <tr><th>Kernel</th><td><code>6.18.65+rpt-rpi-v8</code></td></tr>
-          <tr><th>Python</th><td>3.13.5</td></tr>
-          <tr><th>uv</th><td>0.14.0 (<code>aarch64-unknown-linux-gnu</code>)</td></tr>
-          <tr><th>Serviciu</th><td><code>discord-bridge.service</code> — <code>enabled</code>, <code>active (running)</code></td></tr>
+          <tr><th>Serviciu</th><td><code>discord-bridge.service</code> — <code>enabled</code>, <code>active (running)</code>, repornit cu codul v0.0.3</td></tr>
         </tbody>
       </table>
     </section>
@@ -71,62 +66,92 @@
         <thead><tr><th>Verificare</th><th>Comandă / Pași</th><th>Rezultat</th></tr></thead>
         <tbody>
           <tr>
-            <td>Instalare interactivă</td>
-            <td><code>./install.sh</code> în TTY real, cu <code>DISCORD_TOKEN</code>, <code>DISCORD_CHANNEL_ID</code>, <code>DISCORD_USER_ID</code>, <code>GROQ_API_KEY</code> completate (mod <code>600</code>, neafișate)</td>
-            <td>✅ <code>check_config</code> OK; instalare și pornire automată <code>systemd</code> (<code>sudo systemctl enable --now discord-bridge</code>)</td>
+            <td>Sincronizare cod pe Pi</td>
+            <td><code>git switch main &amp;&amp; git pull --ff-only</code> → <code>38cb96d</code></td>
+            <td>✅ Fast-forward curat, fără conflicte</td>
           </tr>
           <tr>
-            <td>Validator configurare</td>
-            <td><code>uv run tests/check_config.py</code> (și <code>ExecStartPre</code> în unitatea systemd)</td>
-            <td>✅ <code>Toate verificările de configurare sunt OK!</code></td>
+            <td>Upgrade non-disruptiv</td>
+            <td><code>./install.sh --upgrade</code> în TTY real; întreabă doar <code>OPENROUTER_API_KEY</code> (mod <code>600</code>, neafișat)</td>
+            <td>✅ Cheile existente păstrate; <code>✅ Toate verificările de configurare sunt OK!</code>; <code>✅ Serviciul discord-bridge este activat, repornit cu codul nou și pornit</code> (#95)</td>
           </tr>
           <tr>
             <td>Teste unitare</td>
-            <td><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code></td>
-            <td>✅ <strong>84 teste PASS</strong></td>
+            <td><code>uv run python -m unittest discover -s tests -p 'test_*.py'</code> (și în <code>install.sh</code>)</td>
+            <td>✅ <strong>139 teste PASS</strong></td>
           </tr>
           <tr>
-            <td>Sintaxă script</td>
-            <td><code>bash -n install.sh</code></td>
-            <td>✅ OK</td>
+            <td>Sintaxă &amp; CI</td>
+            <td><code>bash -n install.sh</code>, job <code>verify</code> din <code>.github/workflows/ci.yml</code></td>
+            <td>✅ OK (sintaxă, unittest, smoke <code>--non-interactive</code>)</td>
           </tr>
           <tr>
-            <td>Dry-run installer</td>
-            <td><code>./install.sh --non-interactive</code> în copie temporară</td>
-            <td>✅ OK (84 teste, fără atingere <code>systemd</code> / fără secrete)</td>
+            <td>Model free OpenRouter (catalog public)</td>
+            <td><code>GET https://openrouter.ai/api/v1/models</code> → <code>openrouter/free</code></td>
+            <td>✅ Prezent, <code>pricing.prompt = 0</code>, <code>pricing.completion = 0</code> (gratuit)</td>
+          </tr>
+          <tr>
+            <td>Apel real OpenRouter (codul aplicației)</td>
+            <td><code>providers.openrouter.generate("ping")</code> cu <code>OPENROUTER_MODEL=openrouter/free</code></td>
+            <td>✅ <code>ok=True</code>, <code>provider=openrouter</code>, răspuns <code>Pong!</code>; HTTP direct <code>200</code>, 49 tokeni, model concret servit <code>nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free</code></td>
+          </tr>
+          <tr>
+            <td>Discord — <code>!check</code></td>
+            <td>Health-check real în canalul permis (prin <code>dispatch_message</code> → <code>fallback.generate</code>)</td>
+            <td>✅ <code>Conexiune LLM: OK (openrouter)</code>, 2857 ms, model <code>openrouter/free</code>, <code>Pong. Sistem activ și gata de comenzi.</code></td>
           </tr>
           <tr>
             <td>Discord — <code>!help</code></td>
             <td>Mesaj în canalul permis, de la utilizatorul permis</td>
-            <td>✅ Lista comenzilor active și rolul agentului, fără mențiune (<code>@</code>)</td>
+            <td>✅ Lista comenzilor active (<code>!check</code>, <code>!help</code>) și rolul agentului, fără mențiune (<code>@</code>)</td>
           </tr>
           <tr>
-            <td>Discord + Groq — <code>!check</code></td>
-            <td>Health-check real (prompt <code>ping</code> către GroqCloud)</td>
-            <td>✅ <code>Conexiune Groq: OK</code>, 642 ms, model <code>openai/gpt-oss-120b</code>, răspuns <code>pong</code></td>
+            <td>Discord — mențiune bot</td>
+            <td><code>@test-env salut</code></td>
+            <td>✅ Răspunde în limba română</td>
           </tr>
           <tr>
-            <td>Discord + Groq — mesaj normal</td>
-            <td>Text liber trimis în canalul permis</td>
-            <td>✅ Răspuns real de la GroqCloud în limba română</td>
+            <td>Discord — <code>@everyone</code></td>
+            <td><code>@everyone hello from the other side</code></td>
+            <td>✅ Răspunde în limba română</td>
+          </tr>
+          <tr>
+            <td>Discord — alt utilizator (#78/#83)</td>
+            <td><code>@DevOPS-ai salut</code> (alt utilizator/bot din canal)</td>
+            <td>✅ <code>test-env</code> nu răspunde; răspunsul vine doar de la <code>DevOPS-ai</code></td>
+          </tr>
+          <tr>
+            <td>Discord — rol (#78/#83)</td>
+            <td><code>@tester e cineva aici?</code> (mențiune de rol)</td>
+            <td>✅ <code>test-env</code> nu răspunde</td>
+          </tr>
+          <tr>
+            <td>Discord — prioritate &amp; cooldown (#78/#83)</td>
+            <td>Mențiune combinată (rol + bot) urmată imediat de mesaj permis</td>
+            <td>✅ Toate testele manuale trec: fără răspuns la mențiunea adresată altcuiva, iar mesajul permis imediat după răspunde (cooldown ne-consumat)</td>
           </tr>
         </tbody>
       </table>
+      <p class="pass"><strong>Concluzie:</strong> OpenRouter (modele free) răspunde real atât direct, cât și prin botul Discord de pe Raspberry Pi; fallback-ul <code>OpenRouter → Groq</code>, upgrade-ul non-disruptiv și filtrul de mențiuni sunt validate manual.</p>
     </section>
 
     <section id="incidente">
-      <h2>Incidente întâlnite și rezolvate înainte de tag</h2>
+      <h2>Incidente găsite în code review și rezolvate înainte de tag</h2>
       <ul>
-        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/47">#47</a> — testul CLI făcea apel HTTP real când <code>providers/groq.env</code> avea cheie; izolat, fără rețea.</li>
-        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/52">#52</a> — modelul default <code>llama-3.3-70b-versatile</code> a fost retras de Groq la 16.08.2026 (<code>HTTP 404</code> la <code>!check</code>); actualizat pretutindeni la <code>openai/gpt-oss-120b</code> înainte de publicarea tag-ului.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/83">#83</a> (critic) — filtrul #78 citea <code>message.mentions.users</code> / <code>.roles</code>, inexistente în <code>discord.py</code>; corectat la <code>mentions</code> / <code>role_mentions</code> / <code>raw_*</code> și validat pe Discord real.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/95">#95</a> (critic) — <code>install.sh --upgrade</code> nu repornea serviciul deja activ, lăsând botul pe codul v0.0.2; adăugat <code>systemctl restart</code> și confirmat în output.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/84">#84</a> — <code>--version</code> acceptă acum orice tag <code>vX.Y.Z</code>, inclusiv <code>v0.0.3</code>.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/85">#85</a> — sursa limitelor globale clarificată în <code>commands/README.md</code> (fără schimbare de comportament înainte de validare).</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/87">#87</a>, <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/88">#88</a> — metadate <code>pyproject.toml</code> la <code>0.0.3</code> și CI smoke-test extins cu fișierele OpenRouter.</li>
+        <li><a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/50">#50</a> — liniile <code>ERROR</code>/<code>WARNING</code> înșelătoare din timpul testelor unitare au fost eliminate.</li>
       </ul>
-      <p class="note"><strong>Observație rămasă pentru v0.0.3:</strong>
-        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/50">#50</a> — în timpul testelor unitare din
-        <code>install.sh</code> apar linii <code>ERROR</code>/<code>WARNING</code> din loggeri (căi de eroare testate intenționat,
-        fără apel real la Groq). Nu afectează instalarea; e listat la Known Issues cu milestone <code>v0.0.3</code>.</p>
+      <p class="note"><strong>Amânate pentru <code>v0.1.0</code>:</strong>
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/97">#97</a> — extinderea <code>!check</code> cu afișarea ordinii de fallback și probarea ambilor provideri;
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/86">#86</a> — actualizarea completă a documentației/indicațiilor pentru utilizator după validare;
+        <a href="https://github.com/peviitor-ro/discord-local-dispecer/issues/89">#89</a> — curățenie opțională (cod mort în fallback, alias <code>groq_generate</code>, caz <code>!</code> gol).</p>
     </section>
   </main>
 
-  <footer>Document asociat tag-ului <code>v0.0.2</code> — toate datele sunt redactate; sursa de adevăr rămâne codul din repository.</footer>
+  <footer>Document asociat tag-ului <code>v0.0.3</code> — toate datele sunt redactate; sursa de adevăr rămâne codul din repository.</footer>
 </body>
 </html>
