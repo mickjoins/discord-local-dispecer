@@ -18,6 +18,7 @@ from commands.task import (
     build_task_prompt,
     find_cli,
     find_opencode,
+    load_task_chain,
     register as register_task,
     run_kilo,
     run_opencode,
@@ -25,6 +26,7 @@ from commands.task import (
     task_env,
 )
 from providers.base import ProviderResponse
+from security.config import DEFAULT_TASK_PROVIDERS, parse_provider_list
 from security.redaction import REDACTED, SecretRegistry, friendly_error_message
 from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown, ResourceLimits
 from tools.github import (
@@ -416,6 +418,108 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(FAKE_KEY, result.text)
         self.assertEqual(argv_seen[0][1:3], ("run", "--auto"))
         self.assertEqual(argv_seen[0][3], "prompt")
+
+
+class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
+    """#110: TASK_PROVIDERS configurabil din .env, fără a dezinstala CLI-uri."""
+
+    def setUp(self) -> None:
+        self.logger = logging.getLogger("test_task_provider_config")
+        self.logger.setLevel(logging.DEBUG)
+        self.logger.propagate = False
+        self.logger.handlers.clear()
+        self.cooldown = Cooldown(2.0)
+        self.limits = ResourceLimits()
+        self.secrets = SecretRegistry([FAKE_KEY])
+
+    def tearDown(self) -> None:
+        self.logger.handlers.clear()
+
+    def test_parse_provider_list_is_allowlisted_deduped_and_falls_back(self) -> None:
+        self.assertEqual(parse_provider_list(None), DEFAULT_TASK_PROVIDERS)
+        self.assertEqual(parse_provider_list("  "), DEFAULT_TASK_PROVIDERS)
+        self.assertEqual(parse_provider_list("kilo,opencode"), ("kilo", "opencode"))
+        self.assertEqual(parse_provider_list("OpenCode, opencode , KILO"), ("opencode", "kilo"))
+        self.assertEqual(parse_provider_list("opencode"), ("opencode",))
+        self.assertEqual(parse_provider_list("unknown, agy"), DEFAULT_TASK_PROVIDERS)
+        self.assertEqual(parse_provider_list("opencode,unknown"), ("opencode",))
+
+    def test_load_task_chain_reads_main_env(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("TASK_PROVIDERS=kilo\n", encoding="utf-8")
+            self.assertEqual(load_task_chain(env), ("kilo",))
+            self.assertEqual(load_task_chain(Path(tmp) / "missing.env"), DEFAULT_TASK_PROVIDERS)
+
+    async def test_register_uses_configured_chain_and_explicit_override(self) -> None:
+        import tempfile
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        ok = ProviderResponse(ok=True, text="gata", provider="kilo")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("TASK_PROVIDERS=kilo\n", encoding="utf-8")
+            registry = CommandRegistry()
+            register_task(
+                registry,
+                cooldown=self.cooldown,
+                limits=self.limits,
+                secrets=self.secrets,
+                logger=self.logger,
+                main_env=env,
+            )
+            cmd = registry.get("task")
+            assert cmd is not None
+            with patch.object(task_module, "run_task_chain", AsyncMock(return_value=ok)) as chain:
+                await cmd.handler("!task ceva")
+            self.assertEqual(chain.await_args.kwargs["chain"], ("kilo",))
+            self.assertEqual(chain.await_args.kwargs["secrets"], self.secrets)
+
+        registry2 = CommandRegistry()
+        register_task(
+            registry2,
+            cooldown=Cooldown(2.0),
+            limits=self.limits,
+            secrets=self.secrets,
+            logger=self.logger,
+            chain=("opencode",),
+        )
+        cmd2 = registry2.get("task")
+        assert cmd2 is not None
+        with patch.object(task_module, "run_task_chain", AsyncMock(return_value=ok)) as chain2:
+            await cmd2.handler("!task altceva")
+        self.assertEqual(chain2.await_args.kwargs["chain"], ("opencode",))
+
+    async def test_disabling_kilo_via_config_prevents_fallback(self) -> None:
+        import tempfile
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        limited = ProviderResponse(ok=False, error="rate-limit", status_code=429)
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("TASK_PROVIDERS=opencode\n", encoding="utf-8")
+            registry = CommandRegistry()
+            register_task(
+                registry,
+                cooldown=self.cooldown,
+                limits=self.limits,
+                secrets=self.secrets,
+                logger=self.logger,
+                main_env=env,
+            )
+            cmd = registry.get("task")
+            assert cmd is not None
+            with patch.object(task_module, "run_opencode", AsyncMock(return_value=limited)), \
+                 patch.object(task_module, "run_kilo", AsyncMock()) as ki:
+                reply = await cmd.handler("!task limită")
+            self.assertEqual(reply, RATE_LIMIT_MESSAGE)
+            ki.assert_not_awaited()
 
 
 if __name__ == "__main__":

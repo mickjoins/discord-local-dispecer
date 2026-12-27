@@ -519,6 +519,8 @@ DISCORD_TOKEN=""
 DISCORD_CHANNEL_ID=
 DISCORD_USER_ID=
 COOLDOWN_SECONDS=2
+# Ordinea providerilor CLI pentru !task (opencode, kilo); dezactivează unul omitându-l
+# TASK_PROVIDERS=opencode,kilo
 INNER
 fi
 
@@ -656,6 +658,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
 from security.config import (  # noqa: E402
+    ALLOWED_TASK_PROVIDERS,
     DEFAULT_COOLDOWN_SECONDS,
     DEFAULT_MAX_INPUT_CHARS,
     DEFAULT_TIMEOUT_SECONDS,
@@ -787,6 +790,20 @@ def run_config_checks(
             errors=errors,
             warnings=warnings,
         )
+
+        # #110: TASK_PROVIDERS e opțional; numele necunoscute sunt ignorate (fără a afișa valoarea).
+        raw_providers = (env_data.get("TASK_PROVIDERS") or "").strip()
+        if raw_providers:
+            unknown = [
+                name.strip().lower()
+                for name in raw_providers.split(",")
+                if name.strip().lower() not in ALLOWED_TASK_PROVIDERS
+            ]
+            if unknown:
+                warnings.append(
+                    "`TASK_PROVIDERS` conține provideri necunoscuți (ignorați); "
+                    f"valizi: {', '.join(ALLOWED_TASK_PROVIDERS)}."
+                )
 
     groq_ok = _check_provider_env(
         label="providers/groq.env",

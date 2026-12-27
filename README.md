@@ -100,6 +100,8 @@ DISCORD_TOKEN=
 DISCORD_CHANNEL_ID=
 DISCORD_USER_ID=
 COOLDOWN_SECONDS=2
+# opțional: ordinea providerilor CLI pentru !task, fără a-i dezinstala (#110)
+# TASK_PROVIDERS=opencode,kilo
 ```
 
 **`providers/openrouter.env`** (recomandat; primul provider încercat)
@@ -179,7 +181,9 @@ Comenzile sunt înregistrate explicit în `build_command_registry()` din `discor
 | `!check` | Health-check real prin lanțul OpenRouter → Groq: trimite `ping`, apoi afișează `✅ Conexiune LLM: OK (<provider>)`, latența în ms, `🤖 Model: <modelul care a răspuns>`, gărzile active și răspunsul de test (`pong`). La eroare afișează un mesaj sigur și prelungește cooldown-ul pe `429`. |
 | `!task <cerere>` | Rulează cererea prin **OpenCode** (`opencode run --auto`, modelul `opencode/big-pickle` din `~/.config/opencode/opencode.jsonc`), cu fallback automat la **Kilo** (`kilo run --auto`) când OpenCode atinge limita zilnică (#107, #108); `agy` va fi adăugat ca fallback final în #106. Ambele folosesc `python tools/github.py` pentru acțiuni GitHub și trec prin aceleași gărzi (`dispatch_message`): cooldown, trunchiere, redactare, paginare. Dacă toți providerii ating limita, se afișează mesajul de rate-limit. |
 
-OpenCode poate apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push` și `pr-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
+Ordinea și activarea providerilor CLI se configurează opțional în `.env` prin `TASK_PROVIDERS=opencode,kilo` (#110): de exemplu `TASK_PROVIDERS=opencode` dezactivează fallback-ul la Kilo fără a-l dezinstala, iar `TASK_PROVIDERS=kilo,opencode` inversează ordinea. Numele necunoscute sunt ignorate; dacă nu rămâne niciun provider valid, se folosește defaultul `opencode,kilo`.
+
+OpenCode și Kilo pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push` și `pr-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
 
 Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 

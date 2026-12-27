@@ -17,10 +17,13 @@ from typing import Awaitable, Callable
 from commands.dispatch import dispatch_message
 from commands.registry import Command, CommandRegistry
 from providers.base import ProviderResponse
+from security.config import DEFAULT_TASK_PROVIDERS, parse_provider_list
+from security.env import read_env_values
 from security.redaction import SecretRegistry, friendly_error_message
 from security.resource_guards import Cooldown, ResourceLimits, truncate_input
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+MAIN_ENV = ROOT_DIR / ".env"
 TASK_TIMEOUT_SECONDS = 300.0
 RATE_LIMIT_MARKERS = (
     "daily limit", "quota exceeded", "rate limit exceeded", "usage limit", "limit reached",
@@ -37,7 +40,12 @@ TASK_INSTRUCTIONS = (
 )
 
 TaskProvider = Callable[[str], Awaitable[ProviderResponse]]
-TASK_CHAIN: tuple[str, ...] = ("opencode", "kilo")
+TASK_CHAIN: tuple[str, ...] = DEFAULT_TASK_PROVIDERS
+
+
+def load_task_chain(main_env: Path = MAIN_ENV) -> tuple[str, ...]:
+    """Citește ordinea providerilor din .env (TASK_PROVIDERS), fără a loga valori."""
+    return parse_provider_list(read_env_values(main_env).get("TASK_PROVIDERS"))
 
 
 def find_cli(provider: str) -> str | None:
@@ -175,9 +183,13 @@ def register(
     secrets: SecretRegistry,
     logger: logging.Logger,
     dispatch: Callable = dispatch_message,
+    chain: tuple[str, ...] | None = None,
+    main_env: Path = MAIN_ENV,
 ) -> None:
+    active_chain = chain if chain is not None else load_task_chain(main_env)
+
     async def default_chain(prompt: str) -> ProviderResponse:
-        return await run_task_chain(prompt, secrets=secrets, logger=logger)
+        return await run_task_chain(prompt, chain=active_chain, secrets=secrets, logger=logger)
 
     call = provider_call or default_chain
 

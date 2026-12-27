@@ -12,6 +12,8 @@ DEFAULT_COOLDOWN_SECONDS = 2
 DEFAULT_MAX_INPUT_CHARS = 8000
 DEFAULT_TIMEOUT_SECONDS = 25
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
+DEFAULT_TASK_PROVIDERS: tuple[str, ...] = ("opencode", "kilo")
+ALLOWED_TASK_PROVIDERS: tuple[str, ...] = ("opencode", "kilo")
 
 MIN_COOLDOWN_SECONDS = 0.0
 MIN_MAX_INPUT_CHARS = 1
@@ -48,3 +50,16 @@ def parse_int(raw: str | None, default: int, *, minimum: int) -> int:
     """Valoarea validă sau defaultul, folosind aceeași regulă ca validatorul."""
     parsed = parse_numeric(raw, integer=True)
     return int(parsed) if parsed is not None and parsed >= minimum else default
+
+
+def parse_provider_list(raw: str | None) -> tuple[str, ...]:
+    """Ordine configurată a providerilor de task (#110); default dacă e gol/invalid."""
+    text = (raw or "").strip()
+    if not text:
+        return DEFAULT_TASK_PROVIDERS
+    result: list[str] = []
+    for item in text.split(","):
+        name = item.strip().lower()
+        if name in ALLOWED_TASK_PROVIDERS and name not in result:
+            result.append(name)
+    return tuple(result) or DEFAULT_TASK_PROVIDERS
