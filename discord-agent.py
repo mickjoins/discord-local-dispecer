@@ -29,7 +29,7 @@ from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.base import ProviderResponse
-from providers.fallback import generate as groq_generate, close_clients
+from providers.fallback import generate as fallback_generate, close_clients
 from security.allowlist import Allowlist, is_addressed_to_bot, is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
@@ -63,7 +63,7 @@ def build_command_registry(
     role_text: str,
     limits: ResourceLimits,
     cooldown: Cooldown,
-    provider_call: Callable[[str], Awaitable[ProviderResponse]] = groq_generate,
+    provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> CommandRegistry:
     """Construiește registry-ul de comenzi cu !help și !check."""
     registry = CommandRegistry()
@@ -97,7 +97,7 @@ class AgentHandler:
         registry: CommandRegistry,
         secrets: SecretRegistry,
         logger: logging.Logger,
-        provider_call: Callable[[str], Awaitable[ProviderResponse]] = groq_generate,
+        provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
         bot_id: int | None = None,
     ) -> None:
         self.allowlist = allowlist
@@ -151,11 +151,12 @@ class AgentHandler:
         # ── Comenzi !help / !check ──
         if content.startswith("!"):
             parts = content[1:].split(None, 1)
-            cmd = self.registry.get(parts[0].lower())
+            word = parts[0] if parts else ""
+            cmd = self.registry.get(word.lower())
             if cmd is None:
                 await self._send_replies(
                     message.channel,
-                    (f"⚠️ Comandă necunoscută: `!{parts[0]}`. Folosește `!help`.",),
+                    (f"⚠️ Comandă necunoscută: `!{word}`. Folosește `!help`.",),
                 )
                 return
             async with message.channel.typing():
@@ -191,7 +192,7 @@ def build_client(
     registry: CommandRegistry,
     secrets: SecretRegistry,
     logger: logging.Logger,
-    provider_call: Callable[[str], Awaitable[ProviderResponse]] = groq_generate,
+    provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> discord.Client:
     """Construiește un client Discord cu handlerii de nivel superior."""
     intents = discord.Intents.default()

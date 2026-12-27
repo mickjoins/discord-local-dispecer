@@ -38,7 +38,7 @@ Defaulturile și limitele sunt definite într-un singur loc: `security/config.py
 ```python
 # discord-agent.py → build_command_registry()
 register_help(registry, role_text, secrets=secrets)
-register_check(registry, provider_call=groq_generate, cooldown=cooldown, ...)
+register_check(registry, provider_call=fallback_generate, cooldown=cooldown, ...)
 # aici se adaugă și comanda nouă: register_my_command(registry, ...)
 ```
 
