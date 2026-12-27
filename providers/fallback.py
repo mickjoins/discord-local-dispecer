@@ -27,19 +27,6 @@ async def _call(name: str, prompt: str) -> ProviderResponse:
     return ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=name)
 
 
-def _should_fallback(result: ProviderResponse) -> bool:
-    if result.ok:
-        return False
-    # Provider neconfigurat: sărim silențios la următorul.
-    if result.error == PROVIDER_NOT_CONFIGURED_MESSAGE:
-        return True
-    # 400/401/403: conform deciziei curente, încercăm următorul provider.
-    if result.status_code in (400, 401, 403):
-        return True
-    # 429/408/5xx/timeout/rețea/indisponibil sau status necunoscut: fallback.
-    return True
-
-
 async def generate(prompt: str) -> ProviderResponse:
     last: ProviderResponse | None = None
     saw_configured = False
@@ -49,18 +36,16 @@ async def generate(prompt: str) -> ProviderResponse:
             return result
         if result.error == PROVIDER_NOT_CONFIGURED_MESSAGE:
             logger.info("Provider %s neconfigurat; sar la următorul.", name)
-            last = result if last is None else last
+            if last is None:
+                last = result
             continue
         saw_configured = True
         last = result
-        if _should_fallback(result):
-            logger.warning(
-                "Provider %s a eșuat (%s); încerc fallback.",
-                name,
-                result.status_code or "eroare",
-            )
-            continue
-        return result
+        logger.warning(
+            "Provider %s a eșuat (%s); încerc fallback.",
+            name,
+            result.status_code or "eroare",
+        )
 
     if last is None or (not saw_configured and last.error == PROVIDER_NOT_CONFIGURED_MESSAGE):
         return ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE)

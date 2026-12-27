@@ -166,6 +166,16 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(message.channel.sent), 1)
         self.assertIn("Comandă necunoscută", message.channel.sent[0])
 
+    async def test_lone_exclamation_is_unknown_command_not_error(self) -> None:
+        # #89: "!" gol nu trebuie să ridice IndexError / mesaj de eroare temporară.
+        handler = self._handler()
+        message = make_message("!")
+
+        await handler.on_message(message)
+        self.assertEqual(len(message.channel.sent), 1)
+        self.assertIn("Comandă necunoscută", message.channel.sent[0])
+        self.assertNotEqual(message.channel.sent[0], friendly_error_message())
+
     async def test_empty_message_with_attachment_is_text_only(self) -> None:
         handler = self._handler()
         message = make_message("", attachments=[SimpleNamespace()])

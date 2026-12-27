@@ -140,7 +140,7 @@ if [ "$UPGRADE" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
 fi
 
 if [ "$VERSION_SWITCH" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ] && [ "$VERSION_YES" -eq 0 ]; then
-    echo "❌ --version necesită un terminal real (TTY) sau --yes, pentru a nu expuse secrete către un agent/LLM/CI." >&2
+    echo "❌ --version necesită un terminal real (TTY) sau --yes, pentru a nu expune secrete către un agent/LLM/CI." >&2
     exit 1
 fi
 
