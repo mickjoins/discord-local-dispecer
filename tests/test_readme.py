@@ -1,0 +1,85 @@
+"""Test anti-drift: README.md trebuie să corespundă codului real (#39). Fără rețea/secrete."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from commands import help as help_cmd
+from commands import dispatch
+from providers import fallback
+from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_MODEL
+from providers.openrouter import DEFAULT_MODEL as OPENROUTER_MODEL
+from security.resource_guards import RATE_LIMIT_MESSAGE, TIMEOUT_MESSAGE
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+README = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+
+class ReadmeDriftTests(unittest.TestCase):
+    def test_no_stale_bootstrap_or_stub_claims(self) -> None:
+        self.assertNotIn("În v0.0.1", README)
+        self.assertNotIn("schelet în", README)
+        self.assertNotIn("discord-agent.py stub", README)
+        self.assertIn("`discord-agent.py`", README)
+
+    def test_commands_match_registered_metadata(self) -> None:
+        self.assertIn("| `!help` |", README)
+        self.assertIn("| `!check` |", README)
+        self.assertIn(help_cmd.HELP_TITLE, README)
+        self.assertIn("✅ Conexiune LLM: OK (<provider>)", README)
+        self.assertIn(help_cmd.ROLE_TITLE, README)
+        self.assertIn(f"max. 3 bucăți de ≤ {dispatch.DISCORD_MAX_CHARS} caractere", README)
+
+    def test_provider_order_and_models_match_code(self) -> None:
+        self.assertEqual(fallback.PROVIDER_ORDER, ("openrouter", "groq"))
+        self.assertIn('PROVIDER_ORDER = ("openrouter", "groq")', README)
+        self.assertIn(OPENROUTER_MODEL, README)
+        self.assertIn(GROQ_MODEL, README)
+        for model in DEFAULT_FALLBACK_MODELS:
+            self.assertIn(model, README)
+        self.assertIn(RATE_LIMIT_MESSAGE, README)
+        self.assertIn(TIMEOUT_MESSAGE, README)
+
+    def test_installer_options_and_config_files_are_documented(self) -> None:
+        for flag in ("--non-interactive", "--renew", "--upgrade", "--version"):
+            self.assertIn(flag, README)
+        for filename in (
+            ".env.example",
+            "providers/openrouter.env.example",
+            "providers/groq.env.example",
+            "tests/check_config.py",
+            "rol_agent.info",
+            "deploy/discord-local-dispecer.service.example",
+        ):
+            self.assertIn(filename, README)
+        for key in (
+            "DISCORD_TOKEN",
+            "DISCORD_CHANNEL_ID",
+            "DISCORD_USER_ID",
+            "COOLDOWN_SECONDS",
+            "OPENROUTER_API_KEY",
+            "OPENROUTER_MODEL",
+            "GROQ_API_KEY",
+            "GROQ_MODEL",
+            "MAX_INPUT_CHARS",
+            "MAX_OUTPUT_TOKENS",
+            "TIMEOUT_SECONDS",
+        ):
+            self.assertIn(key, README)
+
+    def test_systemd_uninstall_troubleshooting_and_release_checklist(self) -> None:
+        for snippet in (
+            "sudo systemctl status discord-local-dispecer",
+            "sudo systemctl disable --now discord-local-dispecer",
+            "sudo rm -f /etc/systemd/system/discord-local-dispecer.service",
+            "## 🧯 Troubleshooting",
+            "## ✅ Release checklist",
+            "bash -n install.sh",
+            "uv run python -m unittest discover -s tests -p 'test_*.py'",
+        ):
+            self.assertIn(snippet, README)
+
+
+if __name__ == "__main__":
+    unittest.main()
