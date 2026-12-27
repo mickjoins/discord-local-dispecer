@@ -57,6 +57,27 @@ chmod +x install.sh
 
 > ⚠️ **Nu rula `./install.sh` printr-un agent/LLM sau în CI pentru a introduce chei**: configurarea ghidată necesită TTY real, ca secretele să nu ajungă în terminal capturat, loguri sau ctx. Pentru verificări automate există `./install.sh --non-interactive` (nu cere și nu citește secrete).
 
+### 🤖 Antigravity CLI (`agy`)
+
+`install.sh` verifică dacă `agy` e deja instalat; dacă lipsește, îl instalează automat **local** (fără `sudo`), în `~/.local/bin`, prin installerul oficial:
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+```
+
+`~/.local/bin` e adăugat în PATH pentru sesiunea curentă (iar installerul oficial configurează și profilul shell-ului). În `--non-interactive` instalarea automată e sărită (smoke-test determinist, fără rețea externă); o eșuare a descărcării sau a instalării nu blochează Discord Bridge.
+
+Autentificarea **nu** se automatizează. După instalare, **într-un terminal nou, separat**:
+
+```bash
+agy --version         # verifică instalarea
+agy login             # deschide browserul pentru login Google (contul Antigravity)
+agy login --status    # confirmă autentificarea
+gh auth login         # GitHub device flow (browser), pentru operațiuni repo / PR
+```
+
+Pe SSH fără browser, folosește `agy login --no-browser` și introdu în terminal codul afișat în browser. `agy` e fallback-ul final al lanțului OpenCode → Kilo → agy (#106, #109); acești pași sunt afișați și la finalul `install.sh`.
+
 ### Configurare manuală (dacă nu ai folosit promptul ghidat)
 
 Completează valorile în fișierele locale, folosind **exact** numele de variabile de mai jos:

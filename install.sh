@@ -380,6 +380,44 @@ UV_DIR="$(dirname "$UV_BIN")"
 MAIN_ENV_FILE="$PROJECT_DIR/.env"
 GROQ_ENV_FILE="$PROJECT_DIR/providers/groq.env"
 
+# 1b. Antigravity CLI (agy) — fallback final pentru task-uri GitHub (#109)
+AGY_INSTALL_URL="https://antigravity.google/cli/install.sh"
+ensure_agy() {
+    export PATH="$HOME/.local/bin:$PATH"
+    if command -v agy >/dev/null 2>&1; then
+        echo "✅ agy (Antigravity CLI) este deja instalat."
+        return 0
+    fi
+    if [ "$NON_INTERACTIVE" -eq 1 ]; then
+        echo "⏭️  agy lipsă; instalarea automată e sărită în modul --non-interactive."
+        echo "   Instalează manual: curl -fsSL $AGY_INSTALL_URL | bash"
+        return 0
+    fi
+    echo "🤖 Instalare Antigravity CLI (agy) în $HOME/.local/bin..."
+    local agy_script=""
+    if ! agy_script="$(curl -fsSL "$AGY_INSTALL_URL" 2>&1 | redact_stream)"; then
+        echo "⚠️  Nu s-a putut descărca installerul agy; Discord Bridge continuă fără el." >&2
+        echo "   Retry manual: curl -fsSL $AGY_INSTALL_URL | bash" >&2
+        unset agy_script
+        return 0
+    fi
+    if printf '%s\n' "$agy_script" | bash 2>&1 | redact_stream; then
+        export PATH="$HOME/.local/bin:$PATH"
+        if command -v agy >/dev/null 2>&1; then
+            echo "✅ agy instalat în $HOME/.local/bin."
+            echo "   Pașii de autentificare sunt afișați la finalul instalării."
+        else
+            echo "⚠️  Instalatorul agy a terminat, dar 'agy' nu e în PATH." >&2
+            echo "   Adaugă \"\$HOME/.local/bin\" în PATH și verifică: command -v agy" >&2
+        fi
+    else
+        echo "⚠️  Instalarea agy a eșuat; Discord Bridge continuă fără el." >&2
+        echo "   Retry manual: curl -fsSL $AGY_INSTALL_URL | bash" >&2
+    fi
+    unset agy_script
+}
+ensure_agy
+
 # 2. Creare arhitectură de foldere
 echo "📂 Creare structură de directoare..."
 mkdir -p "$PROJECT_DIR"/{commands,providers,security,tests,deploy}
@@ -824,3 +862,11 @@ else
     echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME"
 fi
 echo "=================================================="
+echo ""
+echo "🔐 Autentificare Antigravity CLI (agy) + GitHub — într-un terminal nou, separat:"
+echo "   1. agy --version         → verifică instalarea"
+echo "   2. agy login             → deschide browserul pentru login Google (contul Antigravity)"
+echo "      (dacă ești pe SSH fără browser: agy login --no-browser, apoi introdu codul din browser)"
+echo "   3. agy login --status    → confirmă că ești autentificat"
+echo "   4. gh auth login         → GitHub device flow (browser), pentru operațiuni repo / PR"
+echo "   (install.sh nu automatizează login-ul; agy e fallback-ul OpenCode → Kilo → agy)"
