@@ -1,67 +1,72 @@
-# 🔌 `providers/` — provideri LLM (GroqCloud) și configurare
+# 🔌 `providers/` — provideri LLM (OpenRouter + GroqCloud) și configurare
 
-Folderul `providers/` conține integrarea cu **GroqCloud** și șablonul de configurare a acesteia. v0.0.2 este **Groq-only**; contractul `ProviderResponse` e pregătit însă pentru mai mulți provideri în versiuni viitoare.
+Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **GroqCloud** (fallback). v0.0.3 introduce fallback-ul explicit `OpenRouter → Groq` (`providers/fallback.py`), iar în cadrul Groq o listă de modele free (`DEFAULT_FALLBACK_MODELS`).
 
 ## Ce conține
 
 | Fișier | Rol | Urmărit de Git? |
 | --- | --- | --- |
-| `groq.py` | `GroqConfig.from_env()`, `GroqProvider` (client `httpx.AsyncClient` partajat), `generate()`, `_cli()`, `ProviderResponse`, `API_URL`, `DEFAULT_MODEL`, `DEFAULT_SYSTEM_PROMPT`, `PROVIDER_NOT_CONFIGURED_MESSAGE`. | Da (sursă de adevăr) |
-| `groq.env.example` | Șablon cu cheile necesare și defaulturile sigure. `install.sh` îl generează doar dacă lipsește. | Da |
-| `groq.env` | **Configurarea ta locală**, cu cheia reală (`chmod 600`). | **Nu** (secret) |
+| `base.py` | `ProviderResponse` (contract comun, cu `provider`/`model`) și `load_system_prompt()`. | Da (sursă de adevăr) |
+| `openrouter.py` | `OpenRouterConfig.from_env()`, `OpenRouterProvider`, `generate()`, `API_URL`, `DEFAULT_MODEL` (`openrouter/free`). | Da |
+| `openrouter.env.example` / `openrouter.env` | Șablon / configurare locală (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`). | Da / **Nu** (secret) |
+| `groq.py` | `GroqConfig.from_env()`, `GroqProvider` (client `httpx.AsyncClient` partajat), `generate()`, `generate_with_fallback()` (#66), `DEFAULT_FALLBACK_MODELS`, `_cli()`. Re-exportă `ProviderResponse` din `base.py`. | Da (sursă de adevăr) |
+| `groq.env.example` / `groq.env` | Șablon / configurare locală (`GROQ_API_KEY`, `GROQ_MODEL`). | Da / **Nu** (secret) |
+| `fallback.py` | `PROVIDER_ORDER` (`openrouter`, `groq`), `generate()` (încearcă OpenRouter apoi Groq), `close_clients()`. | Da |
 | `__init__.py` | Marchează pachetul Python. | Da |
 
 ## Regula esențială: fișierul nu e suficient — ordinea explicită decide ce e activ
 
 **Nu există auto-discovery de provideri.** Nu e suficient să scrii un `providers/foo.py`:
 
-1. Providerul trebuie **adăugat explicit în ordinea de activare** din `discord-agent.py` (importul modulului și parametrul `provider_call=...` transmis lui `AgentHandler` / `build_client`, respectiv ordinea unui eventual lanț de fallback).
+1. Providerul trebuie **adăugat explicit în ordinea de activare** din `providers/fallback.py` (`PROVIDER_ORDER`), iar `discord-agent.py` injectează `providers.fallback.generate` ca `provider_call` în `AgentHandler` / `build_client`.
 2. Un fișier `.py` prezent în `providers/` care **nu figurează în acea ordine este complet ignorat** — nu e încărcat, nu e apelat și **nu intră nici ca fallback** dacă providerul principal dă eroare. Prezența fișierului pe disc nu înseamnă că e activ.
-3. Invers, **cum dezactivezi un provider chiar dacă fișierul rămâne pe disc**: îl scoți (sau comentezi) din ordinea explicită din `discord-agent.py` / din lanțul de fallback. Odată scos din ordine, codul nu îl mai folosește, chiar dacă fișierul există în folder.
-4. `install.sh` doar **verifică prezența** fișierelor din lista `required` (e.g. `providers/groq.py`); nu le înregistrează și nu le execută. `tests/check_config.py` validează variabilele din `providers/groq.env`, nu modulele Python.
+3. Invers, **cum dezactivezi un provider chiar dacă fișierul rămâne pe disc**: îl scoți (sau comentezi) din `PROVIDER_ORDER` în `providers/fallback.py`. Odată scos din ordine, codul nu îl mai folosește, chiar dacă fișierul există în folder.
+4. `install.sh` doar **verifică prezența** fișierelor din lista `required` (e.g. `providers/groq.py`); nu le înregistrează și nu le execută. `tests/check_config.py` validează variabilele din `providers/openrouter.env` și `providers/groq.env`, nu modulele Python.
 
-> Pe scurt: **ordinea explicită din `discord-agent.py` e singura sursă de activare; fișierele din `providers/` sunt doar implementări disponibile, nu și activate.** Aceeași regulă de principiu se aplică și comenzilor (vezi `commands/README.md`).
+> Pe scurt: **`PROVIDER_ORDER` din `providers/fallback.py` + injectarea lui `fallback.generate` în `discord-agent.py` sunt singura sursă de activare; fișierele din `providers/` sunt doar implementări disponibile, nu și activate.** Aceeași regulă de principiu se aplică și comenzilor (vezi `commands/README.md`).
 
 ## La ce e bun acest folder
 
-- **Contract comun**: `ProviderResponse(ok, text, error, status_code, retry_after)` normalizează răspunsul, indiferent de furnizor; `commands/dispatch.py` și `!check` nu știu ce API e în spate.
+- **Contract comun**: `ProviderResponse(ok, text, error, status_code, retry_after, provider, model)` normalizează răspunsul, indiferent de furnizor; `commands/dispatch.py` și `!check` nu știu ce API e în spate.
 - **Injectare testabilă**: `AgentHandler(provider_call=...)` primește funcția de generare, deci testele folosesc un provider fals, fără rețea și fără chei reale.
-- **Izolarea secretelor**: cheia e citită doar din `providers/groq.env` (local, `chmod 600`), iar erorile brute / răspunsurile HTTP nu ajung pe Discord sau în loguri — trec prin `SecretRegistry` și `SAFE_ERROR_MESSAGES`.
+- **Izolarea secretelor**: cheile sunt citite doar din `providers/openrouter.env` / `providers/groq.env` (local, `chmod 600`), iar erorile brute / răspunsurile HTTP nu ajung pe Discord sau în loguri — trec prin `SecretRegistry` și `SAFE_ERROR_MESSAGES`.
 
-## Setări (`providers/groq.env`)
+## Setări (`providers/openrouter.env`, `providers/groq.env`)
 
 | Variabilă | Default | Rol |
 | --- | --- | --- |
-| `GROQ_API_KEY` | *(gol — obligatoriu)* | Cheia API GroqCloud; fără ea, `generate()` întoarce `PROVIDER_NOT_CONFIGURED_MESSAGE`. |
-| `GROQ_MODEL` | `openai/gpt-oss-120b` | ID-ul modelului. Vezi [deprecierile Groq](https://console.groq.com/docs/deprecations) înainte de a-l schimba (`llama-3.3-70b-versatile` a fost retras → HTTP 404, #52). |
+| `OPENROUTER_API_KEY` | *(gol — opțional)* | Cheia OpenRouter; fără ea, fallback-ul sare la Groq. |
+| `OPENROUTER_MODEL` | `openrouter/free` | Router gratuit OpenRouter; poți specifica orice ID din catalog (`*:free`). |
+| `GROQ_API_KEY` | *(gol — opțional dacă OpenRouter e configurat)* | Cheia API GroqCloud; fără ea, `generate()` întoarce `PROVIDER_NOT_CONFIGURED_MESSAGE` și fallback-ul sare la OpenRouter. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | ID-ul modelului. Lista de fallback (`DEFAULT_FALLBACK_MODELS` în `groq.py`): `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`. Vezi [deprecierile Groq](https://console.groq.com/docs/deprecations) înainte de a-l schimba. |
 | `MAX_INPUT_CHARS` | `8000` | Limită de input; mesajele mai lungi sunt trunchiate cu avertisment. |
 | `MAX_OUTPUT_TOKENS` | `4096` | Numărul maxim de tokenuri cerute în răspuns. |
-| `TIMEOUT_SECONDS` | `25` | Timeout ferm al cererii HTTP către `https://api.groq.com/openai/v1/chat/completions`. |
+| `TIMEOUT_SECONDS` | `25` | Timeout ferm al cererii HTTP către `https://openrouter.ai/api/v1/chat/completions` sau `https://api.groq.com/openai/v1/chat/completions`. |
 
 Defaulturile și minimele sunt în **`security/config.py`** (sursă unică de adevăr, partajată cu `ResourceLimits`, `GroqConfig` și `tests/check_config.py` — #34).
 
 ## Cum se configurează
 
-1. Obține cheia din [Groq Console → API Keys](https://console.groq.com/keys) → **Create API Key** (copiată imediat, se arată o singură dată). **Nu o lipi în chat, Issue sau către un LLM**; dacă ai partajat-o, reseteaz-o în consolă.
-2. Rulează `./install.sh` într-un terminal real (pasul 4 cere `GROQ_API_KEY` fără s-o afișeze) sau `./install.sh --renew` pentru a o schimba. Valorile se scriu în `providers/groq.env` cu `chmod 600`.
-3. Validează: `uv run tests/check_config.py`, apoi `!check` în Discord → `✅ Conexiune Groq: OK` + latență + model + `pong`.
-4. La HTTP 429 (cotă/limită de rată), `dispatch_message` prelungește cooldown-ul cu `retry-after`; botul rămâne funcțional.
+1. Obține cheile: [OpenRouter → Keys](https://openrouter.ai/keys) (`OPENROUTER_API_KEY`) și/sau [Groq Console → API Keys](https://console.groq.com/keys) (`GROQ_API_KEY`). **Nu le lipi în chat, Issue sau către un LLM**; dacă ai partajat-o, reseteaz-o imediat.
+2. Rulează `./install.sh` într-un terminal real (pasul 5 cere `OPENROUTER_API_KEY`, pasul 4 `GROQ_API_KEY`, ambele fără afișare) sau `./install.sh --renew` pentru a le schimba. Valorile se scriu în `providers/openrouter.env`, respectiv `providers/groq.env`, cu `chmod 600`.
+3. Validează: `uv run tests/check_config.py`, apoi `!check` în Discord → `✅ Conexiune LLM: OK (openrouter|groq)` + latență + model + `pong`.
+4. La HTTP 429 (cotă/limită de rată), `fallback.py` trece la următorul provider / model; dacă toate eșuează, `dispatch_message` prelungește cooldown-ul cu `retry-after`; botul rămâne funcțional.
+5. Upgrade de la v0.0.2: `./install.sh --upgrade` păstrează cheile existente și întreabă doar `OPENROUTER_API_KEY` (vezi `README.md`).
 
 Detalii pentru utilizatori în `README.md`, secțiunile **Instalare** și **GroqCloud — setări**.
 
 ## Cum se adaugă un provider nou (extindere)
 
-1. Creează `providers/<nume>.py` cu un client async care întoarce **`ProviderResponse`** (importat din `providers.groq` sau mutat într-un modul comun):
-   - `ok: bool`, `text: str`, `error: str | None`, `status_code: int | None`, `retry_after: float | None`;
+1. Creează `providers/<nume>.py` cu un client async care întoarce **`ProviderResponse`** (importat din `providers.base`):
+   - `ok: bool`, `text: str`, `error: str | None`, `status_code: int | None`, `retry_after: float | None`, `provider: str`, `model: str | None`;
    - citește cheia dintr-un fișier local `*.env` (niciodată din cod/argumenți/loguri), folosește `security/config.py` pentru parse/limite;
    - pe eroare întoarce doar mesaje sigure din `SAFE_ERROR_MESSAGES` / `friendly_error_message()`, fără body HTTP sau stack trace.
-2. **Adaugă-l în ordinea explicită din `discord-agent.py`**: importă `generate` (sau clasa providerului) și setează `provider_call=` / ordinea lanțului de fallback acolo unde vrei să ruleze (înainte sau după Groq). Fără acest pas, fișierul e ignorat — inclusiv ca fallback.
+2. **Adaugă-l în `PROVIDER_ORDER` din `providers/fallback.py`** și implementează `_call()` pentru numele său. Fără acest pas, fișierul e ignorat — inclusiv ca fallback.
 3. Dacă ai adăugat variabile noi de configurare, sincronizează `*.env.example`, `install.sh` și `tests/check_config.py` + adaugă test anti-drift (regulă în `AGENTS.md`).
 4. Adaugă teste unitare în `tests/test_groq_provider.py` / un nou `tests/test_<nume>_provider.py`, cu client HTTP mockat, fără rețea și fără secrete reale.
 
 ## Cum se dezactivează un provider (fără să ștergi fișierul)
 
-Scoate-l din ordinea explicită din `discord-agent.py` (import + `provider_call=` / lanț de fallback). Fișierul poate rămâne în `providers/` pentru referință sau pentru reactivare ulterioară: **nefiind în ordine, nu e activat și nu e folosit ca fallback**. Pentru dezactivare temporară, comentă linia respectivă și lasă un comment scurt cu motivul.
+Scoate-l din `PROVIDER_ORDER` în `providers/fallback.py`. Fișierul poate rămâne în `providers/` pentru referință sau pentru reactivare ulterioară: **nefiind în ordine, nu e activat și nu e folosit ca fallback**. Pentru dezactivare temporară, comentă linia respectivă și lasă un comment scurt cu motivul.
 
-> Atenție: `providers/groq.py` e în lista `required` a `install.sh` (v0.0.2 e Groq-only). Scoaterea lui din ordinea de activare oprește apelurile către Groq, dar `check_config` încă validează `providers/groq.env` atâta timp cât fișierul există.
-EOF
+> Atenție: `providers/groq.py` și `providers/openrouter.py` sunt în lista `required` a `install.sh`. Scoaterea unuia din `PROVIDER_ORDER` oprește apelurile către acel provider, dar `check_config` încă validează fișierul `*.env` corespunzător când există.

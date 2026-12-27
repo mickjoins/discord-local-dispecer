@@ -41,9 +41,10 @@ def _load_check_config():
 
 def _write_envs(
     tmp: Path, *, cooldown: str, max_input: str, timeout: str
-) -> tuple[Path, Path, Path]:
+) -> tuple[Path, Path, Path, Path]:
     main_env = tmp / ".env"
     groq_env = tmp / "providers" / "groq.env"
+    or_env = tmp / "providers" / "openrouter.env"
     role = tmp / "rol_agent.info"
     groq_env.parent.mkdir(parents=True, exist_ok=True)
     main_env.write_text(
@@ -57,7 +58,7 @@ def _write_envs(
         encoding="utf-8",
     )
     role.write_text("rol\n", encoding="utf-8")
-    return main_env, groq_env, role
+    return main_env, groq_env, role, or_env
 
 
 class ConfigSingleSourceTests(unittest.TestCase):
@@ -95,7 +96,9 @@ class ConfigSingleSourceTests(unittest.TestCase):
             with self.subTest(cooldown=cooldown, max_input=max_input, timeout=timeout):
                 with tempfile.TemporaryDirectory() as tmp:
                     paths = _write_envs(Path(tmp), cooldown=cooldown, max_input=max_input, timeout=timeout)
-                    ok, errors, _ = self.check_config.run_config_checks(*paths)
+                    ok, errors, _ = self.check_config.run_config_checks(
+                        paths[0], paths[1], paths[2], paths[3]
+                    )
                     limits = ResourceLimits.from_env(paths[0], paths[1])
                     cfg = GroqConfig.from_env(paths[1])
 

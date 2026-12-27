@@ -12,9 +12,10 @@ CURRENT_USER="$(whoami)"
 # nu apar în argv, nu sunt afișate și sunt șterse la ieșire (EXIT/INT/TERM).
 _SECRET_DISCORD_TOKEN=""
 _SECRET_GROQ_API_KEY=""
+_SECRET_OPENROUTER_API_KEY=""
 
 cleanup_secrets() {
-    unset _SECRET_DISCORD_TOKEN _SECRET_GROQ_API_KEY
+    unset _SECRET_DISCORD_TOKEN _SECRET_GROQ_API_KEY _SECRET_OPENROUTER_API_KEY
 }
 trap cleanup_secrets EXIT INT TERM
 
@@ -22,7 +23,7 @@ trap cleanup_secrets EXIT INT TERM
 # Pattern-urile statice sunt date la sed; valorile exacte ale secretelor sunt
 # înlocuite DOAR în Bash, ca să nu ajungă niciodată în argv-ul unui proces copil.
 redact_stream() {
-    local static_expr='s/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/***[BLOCKED_CREDENTIAL]***/g; s/gsk_[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g'
+    local static_expr='s/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/***[BLOCKED_CREDENTIAL]***/g; s/gsk_[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g; s/sk-or-v1-[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g'
     local line=""
     sed -E "$static_expr" | while IFS= read -r line || [ -n "$line" ]; do
         if [ -n "${_SECRET_DISCORD_TOKEN:-}" ]; then
@@ -31,6 +32,9 @@ redact_stream() {
         if [ -n "${_SECRET_GROQ_API_KEY:-}" ]; then
             line="${line//"$_SECRET_GROQ_API_KEY"/***[BLOCKED_CREDENTIAL]***}"
         fi
+        if [ -n "${_SECRET_OPENROUTER_API_KEY:-}" ]; then
+            line="${line//"$_SECRET_OPENROUTER_API_KEY"/***[BLOCKED_CREDENTIAL]***}"
+        fi
         printf '%s\n' "$line"
     done
 }
@@ -38,7 +42,7 @@ redact_stream() {
 assert_secrets_untracked() {
     if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         local f=""
-        for f in .env providers/groq.env; do
+        for f in .env providers/groq.env providers/openrouter.env; do
             if git -C "$PROJECT_DIR" ls-files --error-unmatch "$f" >/dev/null 2>&1; then
                 echo "❌ REFUZ INSTALAREA: '$f' este urmărit de Git!" >&2
                 echo "   Resetează imediat cheile și elimină fișierul din istoric înainte de a continua." >&2
@@ -56,6 +60,7 @@ NON_INTERACTIVE=0
 VERSION_SWITCH=0
 VERSION_TARGET=""
 VERSION_YES=0
+UPGRADE=0
 for arg in "$@"; do
     case "$arg" in
         --non-interactive)
@@ -63,6 +68,9 @@ for arg in "$@"; do
             ;;
         --renew|--reconfigure)
             FORCE_RENEW=1
+            ;;
+        --upgrade)
+            UPGRADE=1
             ;;
         --yes)
             VERSION_YES=1
@@ -78,10 +86,12 @@ for arg in "$@"; do
             VERSION_SWITCH=1
             ;;
         --help|-h)
-            echo "Utilizare: ./install.sh [--non-interactive | --renew | --version <v0.0.1|v0.0.2|latest> [--yes]]"
+            echo "Utilizare: ./install.sh [--non-interactive | --renew | --upgrade | --version <v0.0.1|v0.0.2|latest> [--yes]]"
             echo "  (implicit)         completează doar cheile goale, păstrează restul"
             echo "  --renew            reîntreabă toate valorile (inclusiv rolul agentului); ENTER = păstrează cea veche"
             echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
+            echo "  --upgrade          upgrade de la v0.0.2: păstrează toate cheile, adaugă fișierele lipsă"
+            echo "                     și întreabă doar OPENROUTER_API_KEY (necesită TTY)"
             echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
             echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
             echo "                     necesită TTY real sau --yes; incompatibil cu --renew / --non-interactive"
@@ -95,8 +105,18 @@ for arg in "$@"; do
     esac
 done
 
-if [ "$NON_INTERACTIVE" -eq 1 ] && [ "$FORCE_RENEW" -eq 1 ]; then
-    echo "❌ --renew și --non-interactive nu pot fi folosite împreună." >&2
+if [ "$NON_INTERACTIVE" -eq 1 ] && { [ "$FORCE_RENEW" -eq 1 ] || [ "$UPGRADE" -eq 1 ]; }; then
+    echo "❌ --renew / --upgrade și --non-interactive nu pot fi folosite împreună." >&2
+    exit 2
+fi
+
+if [ "$UPGRADE" -eq 1 ] && [ "$FORCE_RENEW" -eq 1 ]; then
+    echo "❌ --upgrade și --renew nu pot fi folosite împreună." >&2
+    exit 2
+fi
+
+if [ "$VERSION_SWITCH" -eq 1 ] && [ "$UPGRADE" -eq 1 ] && [ "$VERSION_YES" -eq 0 ]; then
+    echo "❌ --upgrade este incompatibil cu --version." >&2
     exit 2
 fi
 
@@ -114,17 +134,13 @@ if [ "$FORCE_RENEW" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
     exit 1
 fi
 
-if [ "$VERSION_SWITCH" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ] && [ "$VERSION_YES" -eq 0 ]; then
-    echo "❌ --version necesită un terminal real (TTY) sau --yes, pentru a nu expuse secrete către un agent/LLM/CI." >&2
+if [ "$UPGRADE" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
+    echo "❌ --upgrade necesită un terminal real (TTY), pentru a nu expune secrete către un agent/LLM/CI." >&2
     exit 1
 fi
 
-if [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
-    INTERACTIVE=1
-fi
-
-if [ "$FORCE_RENEW" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then
-    echo "❌ --renew necesită un terminal real (TTY), pentru a nu expune secrete către un agent/LLM/CI." >&2
+if [ "$VERSION_SWITCH" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ] && [ "$VERSION_YES" -eq 0 ]; then
+    echo "❌ --version necesită un terminal real (TTY) sau --yes, pentru a nu expuse secrete către un agent/LLM/CI." >&2
     exit 1
 fi
 
@@ -195,6 +211,7 @@ prompt_secret() {
         case "$key" in
             DISCORD_TOKEN) _SECRET_DISCORD_TOKEN="$value" ;;
             GROQ_API_KEY)  _SECRET_GROQ_API_KEY="$value" ;;
+            OPENROUTER_API_KEY) _SECRET_OPENROUTER_API_KEY="$value" ;;
         esac
         echo "   ✅ $key salvat (mod 600, neafișat)."
     elif [ "$has_current" -eq 1 ]; then
@@ -244,7 +261,7 @@ prompt_value() {
 }
 
 echo "=================================================="
-echo "🏗️  Discord Bridge — Installer v0.0.2"
+echo "🏗️  Discord Bridge — Installer v0.0.3"
 echo "📁 Director: $PROJECT_DIR"
 echo "👤 Utilizator: $CURRENT_USER"
 echo "=================================================="
@@ -401,12 +418,28 @@ TIMEOUT_SECONDS=25
 INNER
 fi
 
+if [ ! -f "$PROJECT_DIR/providers/openrouter.env.example" ]; then
+cat << 'INNER' > "$PROJECT_DIR/providers/openrouter.env.example"
+# Configurare locală OpenRouter (nu publica cheia reală)
+OPENROUTER_API_KEY=""
+OPENROUTER_MODEL="openrouter/free"
+# Limită de input (caractere); modelele gratuite au context limitat (~8000)
+MAX_INPUT_CHARS=8000
+MAX_OUTPUT_TOKENS=4096
+# Timeout ferm pentru apelul HTTP (secunde)
+TIMEOUT_SECONDS=25
+INNER
+fi
+
+OPENROUTER_ENV_FILE="$PROJECT_DIR/providers/openrouter.env"
+
 # 5. Generare fișiere locale .env (fără a suprascrie dacă există deja)
 FRESH_INSTALL=0
 [ -f "$MAIN_ENV_FILE" ] || FRESH_INSTALL=1
 [ -f "$MAIN_ENV_FILE" ] || cp "$PROJECT_DIR/.env.example" "$MAIN_ENV_FILE"
 [ -f "$GROQ_ENV_FILE" ] || cp "$PROJECT_DIR/providers/groq.env.example" "$GROQ_ENV_FILE"
-chmod 600 "$MAIN_ENV_FILE" "$GROQ_ENV_FILE"
+[ -f "$OPENROUTER_ENV_FILE" ] || cp "$PROJECT_DIR/providers/openrouter.env.example" "$OPENROUTER_ENV_FILE"
+chmod 600 "$MAIN_ENV_FILE" "$GROQ_ENV_FILE" "$OPENROUTER_ENV_FILE"
 
 # 5a. Generare rol_agent.info (dacă lipsește sau e gol); nu suprascrie o instalare existentă
 ROLE_PROMPT_NEEDED=0
@@ -422,49 +455,59 @@ fi
 # 5b. Configurare ghidată (doar în TTY real; niciodată prin agent/LLM/CI)
 if [ "$INTERACTIVE" -eq 1 ]; then
     echo ""
-    if [ "$FORCE_RENEW" -eq 1 ]; then
-        echo "🔧 Re-configurare ghidată (--renew): ENTER la orice pas păstrează valoarea veche."
+    if [ "$UPGRADE" -eq 1 ]; then
+        echo "⬆️  Upgrade v0.0.2 → v0.0.3: păstrez toate cheile existente; întreb doar OPENROUTER_API_KEY."
+        echo "   ⚠️  NU lipi cheia în chat, GitHub Issue sau către vreun LLM/AI."
+        prompt_secret "OPENROUTER_API_KEY" "$OPENROUTER_ENV_FILE" \
+            "1) OPENROUTER_API_KEY — https://openrouter.ai/keys → Create API Key (ENTER = sari / păstrezi)."
     else
-        echo "🔧 Configurare ghidată:"
-    fi
-    echo "   ⚠️  NU lipi aceste valori în chat, GitHub Issue sau către vreun LLM/AI."
-    echo "   ⚠️  Dacă le-ai partajat deja, resetează-le imediat (Developer Portal / Groq Console)."
-
-    prompt_secret "DISCORD_TOKEN" "$MAIN_ENV_FILE" \
-        "1) DISCORD_TOKEN — Discord Developer Portal → Application → Bot → Reset Token."
-
-    prompt_value "DISCORD_CHANNEL_ID" "$MAIN_ENV_FILE" "0" \
-        "2) DISCORD_CHANNEL_ID — Discord: Settings → Advanced → Developer Mode ON → right-click pe canal → Copy Channel ID." "1"
-
-    prompt_value "DISCORD_USER_ID" "$MAIN_ENV_FILE" "0" \
-        "3) DISCORD_USER_ID — cu Developer Mode ON → right-click pe propriul avatar → Copy User ID." "1"
-
-    prompt_secret "GROQ_API_KEY" "$GROQ_ENV_FILE" \
-        "4) GROQ_API_KEY — https://console.groq.com/keys → Create API Key."
-
-    prompt_value "COOLDOWN_SECONDS" "$MAIN_ENV_FILE" "2" \
-        "5) COOLDOWN_SECONDS — interval minim între mesaje (anti-spam), implicit 2 secunde." "1"
-
-    # Rolul agentului: la instalare sau --renew; ENTER păstrează defaultul / rolul curent.
-    if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] || [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then
-        printf '\n%s\n' "6) Rolul agentului (rol_agent.info) — system prompt folosit la fiecare răspuns și afișat de !help."
-        if [ "$FORCE_RENEW" -eq 1 ] && [ "$ROLE_PROMPT_NEEDED" -eq 0 ]; then
-            printf '➡️  Rol nou (ENTER = păstrez rolul actual, neafișat): '
+        if [ "$FORCE_RENEW" -eq 1 ]; then
+            echo "🔧 Re-configurare ghidată (--renew): ENTER la orice pas păstrează valoarea veche."
         else
-            printf '➡️  Rol [implicit: asistent tehnic senior, română]: '
+            echo "🔧 Configurare ghidată:"
         fi
-        if ! read -r role_value; then role_value=""; fi
-        if [ -n "$(printf '%s' "$role_value" | tr -d '[:space:]')" ]; then
-            umask 077
-            printf '%s\n' "$role_value" > "$PROJECT_DIR/rol_agent.info"
-            chmod 600 "$PROJECT_DIR/rol_agent.info"
-            echo "   ✅ Rolul a fost salvat în rol_agent.info (mod 600, neafișat)."
+        echo "   ⚠️  NU lipi aceste valori în chat, GitHub Issue sau către vreun LLM/AI."
+        echo "   ⚠️  Dacă le-ai partajat deja, resetează-le imediat (Developer Portal / Groq Console / OpenRouter)."
+
+        prompt_secret "DISCORD_TOKEN" "$MAIN_ENV_FILE" \
+            "1) DISCORD_TOKEN — Discord Developer Portal → Application → Bot → Reset Token."
+
+        prompt_value "DISCORD_CHANNEL_ID" "$MAIN_ENV_FILE" "0" \
+            "2) DISCORD_CHANNEL_ID — Discord: Settings → Advanced → Developer Mode ON → right-click pe canal → Copy Channel ID." "1"
+
+        prompt_value "DISCORD_USER_ID" "$MAIN_ENV_FILE" "0" \
+            "3) DISCORD_USER_ID — cu Developer Mode ON → right-click pe propriul avatar → Copy User ID." "1"
+
+        prompt_secret "GROQ_API_KEY" "$GROQ_ENV_FILE" \
+            "4) GROQ_API_KEY — https://console.groq.com/keys → Create API Key."
+
+        prompt_secret "OPENROUTER_API_KEY" "$OPENROUTER_ENV_FILE" \
+            "5) OPENROUTER_API_KEY — https://openrouter.ai/keys → Create API Key (ENTER = sari; fallback la Groq)."
+
+        prompt_value "COOLDOWN_SECONDS" "$MAIN_ENV_FILE" "2" \
+            "6) COOLDOWN_SECONDS — interval minim între mesaje (anti-spam), implicit 2 secunde." "1"
+
+        # Rolul agentului: la instalare sau --renew; ENTER păstrează defaultul / rolul curent.
+        if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] || [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then
+            printf '\n%s\n' "7) Rolul agentului (rol_agent.info) — system prompt folosit la fiecare răspuns și afișat de !help."
+            if [ "$FORCE_RENEW" -eq 1 ] && [ "$ROLE_PROMPT_NEEDED" -eq 0 ]; then
+                printf '➡️  Rol nou (ENTER = păstrez rolul actual, neafișat): '
+            else
+                printf '➡️  Rol [implicit: asistent tehnic senior, română]: '
+            fi
+            if ! read -r role_value; then role_value=""; fi
+            if [ -n "$(printf '%s' "$role_value" | tr -d '[:space:]')" ]; then
+                umask 077
+                printf '%s\n' "$role_value" > "$PROJECT_DIR/rol_agent.info"
+                chmod 600 "$PROJECT_DIR/rol_agent.info"
+                echo "   ✅ Rolul a fost salvat în rol_agent.info (mod 600, neafișat)."
+            else
+                echo "   ⏭️  Rolul rămâne la valoarea implicită / actuală (neschimbat)."
+            fi
+            unset role_value
         else
-            echo "   ⏭️  Rolul rămâne la valoarea implicită / actuală (neschimbat)."
+            echo "   ✅ rol_agent.info existent (păstrat, neafișat)."
         fi
-        unset role_value
-    else
-        echo "   ✅ rol_agent.info existent (păstrat, neafișat)."
     fi
 else
     echo "ℹ️  Mod non-interactiv (fără TTY): nu am citit niciun secret."
@@ -477,9 +520,9 @@ touch "$PROJECT_DIR/tests/__init__.py"
 mkdir -p "$PROJECT_DIR/security"
 touch "$PROJECT_DIR/security/__init__.py"
 
-# Modulele security/ și providers/groq.py sunt sursa de adevăr din repo.
+# Modulele security/ și providers/*.py sunt sursa de adevăr din repo.
 # install.sh nu le suprascrie; verificăm doar prezența pe instalări incomplete.
-for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py; do
+for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py providers/base.py providers/openrouter.py providers/fallback.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py; do
     if [ ! -f "$PROJECT_DIR/$required" ]; then
         echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
     fi
@@ -514,6 +557,7 @@ from security.env import read_env_values  # noqa: E402
 
 MAIN_ENV = ROOT_DIR / ".env"
 GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 
@@ -543,19 +587,61 @@ def _check_limit(
     if maximum_warning is not None and parsed > maximum_warning:
         warnings.append(
             f"`{key}` din {file_label} depășește `{maximum_warning}`: "
-            "modelele gratuite Groq au fereastră de context limitată."
+            "modelele gratuite pot avea fereastră de context limitată."
         )
+
+
+def _check_provider_env(
+    *,
+    label: str,
+    key_name: str,
+    path: Path,
+    errors: list[str],
+    warnings: list[str],
+) -> bool:
+    """Validează un fișier provider; returnează True dacă are cheia setată."""
+    if not path.exists():
+        # Fișierul providerului e opțional când alt provider e configurat.
+        return False
+    data = read_env_values(path)
+    configured = bool((data.get(key_name) or "").strip())
+    if not configured:
+        warnings.append(f"`{key_name}` lipsește în `{label}` (providerul va fi sărit la fallback).")
+    _check_limit(
+        data,
+        "MAX_INPUT_CHARS",
+        f"`{label}`",
+        default=DEFAULT_MAX_INPUT_CHARS,
+        minimum=MIN_MAX_INPUT_CHARS,
+        maximum_warning=WARN_MAX_INPUT_CHARS,
+        integer=True,
+        errors=errors,
+        warnings=warnings,
+    )
+    _check_limit(
+        data,
+        "TIMEOUT_SECONDS",
+        f"`{label}`",
+        default=DEFAULT_TIMEOUT_SECONDS,
+        minimum=MIN_TIMEOUT_SECONDS,
+        maximum_warning=WARN_TIMEOUT_SECONDS,
+        errors=errors,
+        warnings=warnings,
+    )
+    return configured
 
 
 def run_config_checks(
     main_env_path: Path | str = MAIN_ENV,
     groq_env_path: Path | str = GROQ_ENV,
     role_file_path: Path | str = ROLE_FILE,
+    openrouter_env_path: Path | str = OPENROUTER_ENV,
 ) -> tuple[bool, list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
     main_env = Path(main_env_path)
     groq_env = Path(groq_env_path)
+    openrouter_env = Path(openrouter_env_path)
     role_file = Path(role_file_path)
 
     if not main_env.exists():
@@ -588,33 +674,26 @@ def run_config_checks(
             warnings=warnings,
         )
 
-    if not groq_env.exists():
-        errors.append("Lipsește fișierul `providers/groq.env`.")
-    else:
-        groq_data = read_env_values(groq_env)
-        if not (groq_data.get("GROQ_API_KEY") or "").strip():
-            errors.append("Ai uitat să adaugi `GROQ_API_KEY` în `providers/groq.env`.")
+    groq_ok = _check_provider_env(
+        label="providers/groq.env",
+        key_name="GROQ_API_KEY",
+        path=groq_env,
+        errors=errors,
+        warnings=warnings,
+    )
+    openrouter_ok = _check_provider_env(
+        label="providers/openrouter.env",
+        key_name="OPENROUTER_API_KEY",
+        path=openrouter_env,
+        errors=errors,
+        warnings=warnings,
+    )
 
-        _check_limit(
-            groq_data,
-            "MAX_INPUT_CHARS",
-            "`providers/groq.env`",
-            default=DEFAULT_MAX_INPUT_CHARS,
-            minimum=MIN_MAX_INPUT_CHARS,
-            maximum_warning=WARN_MAX_INPUT_CHARS,
-            integer=True,
-            errors=errors,
-            warnings=warnings,
-        )
-        _check_limit(
-            groq_data,
-            "TIMEOUT_SECONDS",
-            "`providers/groq.env`",
-            default=DEFAULT_TIMEOUT_SECONDS,
-            minimum=MIN_TIMEOUT_SECONDS,
-            maximum_warning=WARN_TIMEOUT_SECONDS,
-            errors=errors,
-            warnings=warnings,
+    # Cel puțin un provider trebuie configurat (upgrade v0.0.2 păstrează Groq).
+    if not groq_ok and not openrouter_ok:
+        errors.append(
+            "Configurează cel puțin un provider LLM: `GROQ_API_KEY` în `providers/groq.env` "
+            "sau `OPENROUTER_API_KEY` în `providers/openrouter.env`."
         )
 
     if not role_file.exists() or not role_file.read_text(encoding="utf-8").strip():
@@ -685,6 +764,7 @@ echo "🐍 Pregătire mediu Python..."
 "$UV_BIN" sync --script "$PROJECT_DIR/tests/check_config.py" 2>&1 | redact_stream
 "$UV_BIN" sync --script "$PROJECT_DIR/discord-agent.py" 2>&1 | redact_stream
 "$UV_BIN" sync --script "$PROJECT_DIR/providers/groq.py" 2>&1 | redact_stream
+"$UV_BIN" sync --script "$PROJECT_DIR/providers/openrouter.py" 2>&1 | redact_stream
 
 echo ""
 echo "🔍 Verificare configurare:"
@@ -731,7 +811,7 @@ if [ "$INTERACTIVE" -eq 1 ]; then
 else
     echo "👉 Următorii pași:"
     echo "   1. Rulează ./install.sh într-un terminal real pentru configurare ghidată"
-    echo "      (sau ./install.sh --renew pentru a re-intreba valorile; fără LLM/AI),"
+    echo "      (sau ./install.sh --renew / --upgrade pentru a re-intreba valorile; fără LLM/AI),"
     echo "      care instalează și pornește automat serviciul systemd."
     echo "   2. Validează: uv run tests/check_config.py"
     echo "   Sau activează manual:"

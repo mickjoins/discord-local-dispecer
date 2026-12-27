@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from providers.groq import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
+from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from security.redaction import SecretRegistry, friendly_error_message, redact_exception
 from security.resource_guards import (
     RATE_LIMIT_MESSAGE,

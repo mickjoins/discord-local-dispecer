@@ -1,11 +1,9 @@
-"""Comandă `!check` pentru Discord Bridge (#5).
+"""Comandă `!check` pentru Discord Bridge.
 
-Health-check real: status conexiune Groq, latență în ms, model activ,
-confirmarea regulilor de securitate active.
+Health-check real prin lanțul de provideri (OpenRouter → Groq), cu latență,
+model/provider activ și confirmarea regulilor de securitate active.
 
-Trece prin aceleași gărzi cooldown / trunchiere / redacție / paginare ca
-fluxul mesajelor normale (prin primitivele din dispatch_message), astfel
-încât !check nu contură securitatea.
+Trece prin aceleași gărzi cooldown / trunchiere / redacție ca fluxul normal.
 """
 
 from __future__ import annotations
@@ -14,13 +12,13 @@ import time
 
 from commands.registry import Command, CommandRegistry
 from commands.dispatch import split_for_discord
-from providers.groq import GroqConfig, ProviderResponse, generate as groq_generate
+from providers.base import ProviderResponse
+from providers.fallback import generate as groq_generate
 from security.redaction import friendly_error_message
 from security.resource_guards import (
     RATE_LIMIT_MESSAGE,
     Cooldown,
     truncate_input,
-    safe_error_message,
 )
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
@@ -43,15 +41,15 @@ def register(
     logger,
 ) -> None:
     async def handler(content: str) -> str:
-        # ── Cooldown (aceeasi garda ca dispatch_message) ──
+        # ── Cooldown (aceeași gardă ca dispatch_message) ──
         allow = getattr(cooldown, "allow", None)
         if not callable(allow) or not allow():
             return ""
 
-        # ── Trunchiere input ("ping" e scurt, dar aplicam pentru consistenta) ──
+        # ── Trunchiere input ("ping" e scurt, dar aplicăm pentru consistență) ──
         truncated, _ = truncate_input("ping", max_input_chars)
 
-        # ── Apel Groq cu latență ──
+        # ── Apel provider (fallback OpenRouter → Groq) cu latență ──
         start = time.monotonic()
         response: ProviderResponse = await groq_generate(truncated)
         latency_ms = int((time.monotonic() - start) * 1000)
@@ -59,12 +57,13 @@ def register(
         if response.ok:
             text = secrets.redact((response.text or "").strip())
             chunks = split_for_discord(text) or (friendly_error_message(),)
-            cfg = GroqConfig.from_env()
+            provider_label = getattr(response, "provider", "") or "necunoscut"
+            model_label = getattr(response, "model", "") or "necunoscut"
             lines = [
                 CHECK_TITLE,
-                "✅ Conexiune Groq: OK",
+                f"✅ Conexiune LLM: OK ({provider_label})",
                 f"⏱️ Latență: {latency_ms} ms",
-                f"🤖 Model: {cfg.model}",
+                f"🤖 Model: {model_label}",
                 "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse",
                 f"   • Cooldown: {cooldown_seconds}s",
                 f"   • Input max: {max_input_chars} caractere",
@@ -89,6 +88,6 @@ def register(
         Command(
             name="check",
             handler=handler,
-            description="health-check: conexiune Groq, latență, model, securitate",
+            description="health-check: conexiune LLM, latență, model, securitate",
         )
     )

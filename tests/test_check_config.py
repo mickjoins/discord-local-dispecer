@@ -8,12 +8,14 @@ import unittest
 from pathlib import Path
 
 from providers.groq import DEFAULT_MODEL
+from providers.openrouter import DEFAULT_MODEL as OPENROUTER_DEFAULT_MODEL
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CHECK_CONFIG = ROOT_DIR / "tests" / "check_config.py"
 INSTALL_SH = ROOT_DIR / "install.sh"
 MAIN_EXAMPLE = ROOT_DIR / ".env.example"
 GROQ_EXAMPLE = ROOT_DIR / "providers" / "groq.env.example"
+OPENROUTER_EXAMPLE = ROOT_DIR / "providers" / "openrouter.env.example"
 
 
 def _load_check_config():
@@ -28,9 +30,12 @@ class CheckConfigTests(unittest.TestCase):
     def setUp(self) -> None:
         self.module = _load_check_config()
 
-    def _write_valid(self, tmp: Path, *, cooldown: str = "2", max_chars: str = "8000", timeout: str = "25") -> tuple[Path, Path, Path]:
+    def _write_valid(
+        self, tmp: Path, *, cooldown: str = "2", max_chars: str = "8000", timeout: str = "25"
+    ) -> tuple[Path, Path, Path, Path]:
         main_env = tmp / ".env"
         groq_env = tmp / "providers" / "groq.env"
+        or_env = tmp / "providers" / "openrouter.env"
         role = tmp / "rol_agent.info"
         groq_env.parent.mkdir(parents=True, exist_ok=True)
         main_env.write_text(
@@ -43,7 +48,7 @@ class CheckConfigTests(unittest.TestCase):
             encoding="utf-8",
         )
         role.write_text("rol\n", encoding="utf-8")
-        return main_env, groq_env, role
+        return main_env, groq_env, role, or_env
 
     def test_valid_config_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,9 +92,46 @@ class CheckConfigTests(unittest.TestCase):
             self.assertEqual(errors, [])
             self.assertTrue(any("MAX_INPUT_CHARS" in w and "8000" in w for w in warnings))
 
+    def test_only_one_configured_provider_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            main_env, groq_env, role, or_env = self._write_valid(Path(tmp))
+            groq_env.write_text("GROQ_API_KEY=\n", encoding="utf-8")
+            or_env.write_text('OPENROUTER_API_KEY="sk-or-v1-FAKEKEY123456789012345678901234"\n', encoding="utf-8")
+            ok, errors, _ = self.module.run_config_checks(main_env, groq_env, role, or_env)
+            self.assertTrue(ok)
+            self.assertEqual(errors, [])
+
+            # v0.0.2 upgrade: doar Groq configurat, fără fișier OpenRouter.
+            or_env.unlink()
+            groq_env.write_text("GROQ_API_KEY=gsk_FAKEKEY123456789012345678901234567890\n", encoding="utf-8")
+            ok, errors, _ = self.module.run_config_checks(main_env, groq_env, role, or_env)
+            self.assertTrue(ok)
+            self.assertEqual(errors, [])
+
+            # Niciun provider configurat → eroare clară, fără secrete.
+            groq_env.write_text("GROQ_API_KEY=\n", encoding="utf-8")
+            ok, errors, _ = self.module.run_config_checks(main_env, groq_env, role, or_env)
+            self.assertFalse(ok)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("cel puțin un provider", errors[0])
+
+    def test_openrouter_env_limits_are_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            main_env, groq_env, role, or_env = self._write_valid(Path(tmp))
+            or_env.write_text(
+                'OPENROUTER_API_KEY="sk-or-v1-FAKEKEY123456789012345678901234"\n'
+                "MAX_INPUT_CHARS=-10\nTIMEOUT_SECONDS=nan\n",
+                encoding="utf-8",
+            )
+            ok, errors, _ = self.module.run_config_checks(main_env, groq_env, role, or_env)
+            self.assertFalse(ok)
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(all("providers/openrouter.env" in e for e in errors))
+
     def test_example_files_and_installer_are_in_sync(self) -> None:
         main_example = MAIN_EXAMPLE.read_text(encoding="utf-8")
         groq_example = GROQ_EXAMPLE.read_text(encoding="utf-8")
+        or_example = OPENROUTER_EXAMPLE.read_text(encoding="utf-8")
         installer = INSTALL_SH.read_text(encoding="utf-8")
 
         self.assertIn("COOLDOWN_SECONDS=2", main_example)
@@ -99,9 +141,14 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn("GROQ_API_KEY=\"\"", groq_example)
         self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", groq_example)
         self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", installer)
+        self.assertIn('OPENROUTER_API_KEY=""', or_example)
+        self.assertIn(f'OPENROUTER_MODEL="{OPENROUTER_DEFAULT_MODEL}"', or_example)
+        self.assertIn("MAX_INPUT_CHARS=8000", or_example)
+        self.assertIn("TIMEOUT_SECONDS=25", or_example)
         # Sursa de adevăr e în repo; installer-ul nu le suprascrie dacă există.
         self.assertIn('if [ ! -f "$PROJECT_DIR/.env.example" ]; then', installer)
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/groq.env.example" ]; then', installer)
+        self.assertIn('if [ ! -f "$PROJECT_DIR/providers/openrouter.env.example" ]; then', installer)
         self.assertIn("MAX_INPUT_CHARS=8000", installer)
         # Validatorul repo și cel generat de installer trebuie să coincidă.
         self.assertEqual(CHECK_CONFIG.read_text(encoding="utf-8").strip(),

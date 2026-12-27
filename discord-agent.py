@@ -7,10 +7,10 @@
 # ]
 # ///
 
-"""Discord Bridge v0.0.2 — punct de intrare.
+"""Discord Bridge v0.0.3 — punct de intrare.
 
 Securitate: allowlist strict (#1), redactare secrete (#2), gărzi de resurse (#3)
-și provider Groq async (#4) prin dispecerul de mesaje.
+și fallback OpenRouter → Groq (#63) prin dispecerul de mesaje.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ from commands.check import register as register_check
 from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
-from providers.groq import ProviderResponse, close_client, generate as groq_generate
+from providers.base import ProviderResponse
+from providers.fallback import generate as groq_generate, close_clients
 from security.allowlist import Allowlist, is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
@@ -41,9 +42,10 @@ from security.resource_guards import Cooldown, ResourceLimits
 ROOT_DIR = Path(__file__).resolve().parent
 MAIN_ENV = ROOT_DIR / ".env"
 GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
-secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV)
+secrets = SecretRegistry.from_env(MAIN_ENV, GROQ_ENV, OPENROUTER_ENV)
 configure_safe_logging(secrets)
 logger = logging.getLogger("discord_bridge")
 
@@ -130,7 +132,7 @@ class AgentHandler:
             if message.attachments:
                 await self._send_replies(
                     message.channel,
-                    ("⚠️ În v0.0.2 suportul e text-only: atașamentele nu sunt procesate.",),
+                    ("⚠️ Suportul e text-only: atașamentele nu sunt procesate.",),
                 )
             return
 
@@ -154,7 +156,7 @@ class AgentHandler:
                     await self._send_replies(message.channel, (friendly_error_message(),))
             return
 
-        # ── Mesaj obișnuit → Groq prin dispecer, cu indicator typing ──
+        # ── Mesaj obișnuit → provideri LLM prin dispecer, cu indicator typing ──
         async with message.channel.typing():
             result = await dispatch_message(
                 content,
@@ -227,8 +229,8 @@ async def main() -> None:
     try:
         await client.start(token)
     finally:
-        # Închide httpx.AsyncClient partajat la oprirea serviciului.
-        await close_client()
+        # Închide clienții httpx partajați la oprirea serviciului.
+        await close_clients()
 
 
 if __name__ == "__main__":

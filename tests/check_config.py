@@ -24,6 +24,7 @@ from security.env import read_env_values  # noqa: E402
 
 MAIN_ENV = ROOT_DIR / ".env"
 GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
+OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
 ROLE_FILE = ROOT_DIR / "rol_agent.info"
 
 
@@ -53,19 +54,61 @@ def _check_limit(
     if maximum_warning is not None and parsed > maximum_warning:
         warnings.append(
             f"`{key}` din {file_label} depășește `{maximum_warning}`: "
-            "modelele gratuite Groq au fereastră de context limitată."
+            "modelele gratuite pot avea fereastră de context limitată."
         )
+
+
+def _check_provider_env(
+    *,
+    label: str,
+    key_name: str,
+    path: Path,
+    errors: list[str],
+    warnings: list[str],
+) -> bool:
+    """Validează un fișier provider; returnează True dacă are cheia setată."""
+    if not path.exists():
+        # Fișierul providerului e opțional când alt provider e configurat.
+        return False
+    data = read_env_values(path)
+    configured = bool((data.get(key_name) or "").strip())
+    if not configured:
+        warnings.append(f"`{key_name}` lipsește în `{label}` (providerul va fi sărit la fallback).")
+    _check_limit(
+        data,
+        "MAX_INPUT_CHARS",
+        f"`{label}`",
+        default=DEFAULT_MAX_INPUT_CHARS,
+        minimum=MIN_MAX_INPUT_CHARS,
+        maximum_warning=WARN_MAX_INPUT_CHARS,
+        integer=True,
+        errors=errors,
+        warnings=warnings,
+    )
+    _check_limit(
+        data,
+        "TIMEOUT_SECONDS",
+        f"`{label}`",
+        default=DEFAULT_TIMEOUT_SECONDS,
+        minimum=MIN_TIMEOUT_SECONDS,
+        maximum_warning=WARN_TIMEOUT_SECONDS,
+        errors=errors,
+        warnings=warnings,
+    )
+    return configured
 
 
 def run_config_checks(
     main_env_path: Path | str = MAIN_ENV,
     groq_env_path: Path | str = GROQ_ENV,
     role_file_path: Path | str = ROLE_FILE,
+    openrouter_env_path: Path | str = OPENROUTER_ENV,
 ) -> tuple[bool, list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
     main_env = Path(main_env_path)
     groq_env = Path(groq_env_path)
+    openrouter_env = Path(openrouter_env_path)
     role_file = Path(role_file_path)
 
     if not main_env.exists():
@@ -98,33 +141,26 @@ def run_config_checks(
             warnings=warnings,
         )
 
-    if not groq_env.exists():
-        errors.append("Lipsește fișierul `providers/groq.env`.")
-    else:
-        groq_data = read_env_values(groq_env)
-        if not (groq_data.get("GROQ_API_KEY") or "").strip():
-            errors.append("Ai uitat să adaugi `GROQ_API_KEY` în `providers/groq.env`.")
+    groq_ok = _check_provider_env(
+        label="providers/groq.env",
+        key_name="GROQ_API_KEY",
+        path=groq_env,
+        errors=errors,
+        warnings=warnings,
+    )
+    openrouter_ok = _check_provider_env(
+        label="providers/openrouter.env",
+        key_name="OPENROUTER_API_KEY",
+        path=openrouter_env,
+        errors=errors,
+        warnings=warnings,
+    )
 
-        _check_limit(
-            groq_data,
-            "MAX_INPUT_CHARS",
-            "`providers/groq.env`",
-            default=DEFAULT_MAX_INPUT_CHARS,
-            minimum=MIN_MAX_INPUT_CHARS,
-            maximum_warning=WARN_MAX_INPUT_CHARS,
-            integer=True,
-            errors=errors,
-            warnings=warnings,
-        )
-        _check_limit(
-            groq_data,
-            "TIMEOUT_SECONDS",
-            "`providers/groq.env`",
-            default=DEFAULT_TIMEOUT_SECONDS,
-            minimum=MIN_TIMEOUT_SECONDS,
-            maximum_warning=WARN_TIMEOUT_SECONDS,
-            errors=errors,
-            warnings=warnings,
+    # Cel puțin un provider trebuie configurat (upgrade v0.0.2 păstrează Groq).
+    if not groq_ok and not openrouter_ok:
+        errors.append(
+            "Configurează cel puțin un provider LLM: `GROQ_API_KEY` în `providers/groq.env` "
+            "sau `OPENROUTER_API_KEY` în `providers/openrouter.env`."
         )
 
     if not role_file.exists() or not role_file.read_text(encoding="utf-8").strip():
