@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -31,6 +32,9 @@ class InstallScriptTests(unittest.TestCase):
             "security/redaction.py",
             "security/resource_guards.py",
             "providers/groq.py",
+            "providers/base.py",
+            "providers/openrouter.py",
+            "providers/fallback.py",
             "commands/dispatch.py",
         ):
             self.assertIn(required, content)
@@ -78,13 +82,41 @@ class InstallScriptTests(unittest.TestCase):
         # promptul interactiv e condiționat de instalare nouă / --renew (idempotență).
         start = "cat << 'INNER' > \"$PROJECT_DIR/rol_agent.info\"\n"
         embedded = installer.split(start, 1)[1].split("\nINNER", 1)[0]
-        self.assertEqual(ROLE_FILE.read_text(encoding="utf-8").strip(), embedded.strip())
+        # Sursa de adevăr e rolul din HEAD: o instalare cu rol personalizat îl păstrează.
+        tracked = subprocess.run(
+            ["git", "-C", str(ROOT_DIR), "show", "HEAD:rol_agent.info"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if tracked.returncode == 0:
+            self.assertEqual(tracked.stdout.strip(), embedded.strip())
+        else:
+            self.assertIn("Ești un asistent tehnic senior", embedded)
+        self.assertTrue(ROLE_FILE.read_text(encoding="utf-8").strip())
         self.assertIn(
             'if [ "$FORCE_RENEW" -eq 1 ] || [ "$FRESH_INSTALL" -eq 1 ] '
             '|| [ "$ROLE_PROMPT_NEEDED" -eq 1 ]; then',
             installer,
         )
         self.assertIn('printf \'%s\\n\' "$role_value" > "$PROJECT_DIR/rol_agent.info"', installer)
+
+    def test_upgrade_is_non_disruptive_and_only_prompts_openrouter_key(self) -> None:
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn("--upgrade)", installer)
+        self.assertIn('if [ "$UPGRADE" -eq 1 ] && [ "$INTERACTIVE" -ne 1 ]; then', installer)
+        # În ramura --upgrade se cere DOAR OPENROUTER_API_KEY; restul fișierelor nu se suprascriu.
+        start = '    if [ "$UPGRADE" -eq 1 ]; then\n'
+        upgrade_block = installer.split(start, 1)[1].split("\n    else\n", 1)[0]
+        self.assertIn('prompt_secret "OPENROUTER_API_KEY" "$OPENROUTER_ENV_FILE"', upgrade_block)
+        self.assertNotIn('prompt_secret "DISCORD_TOKEN"', upgrade_block)
+        self.assertNotIn('prompt_secret "GROQ_API_KEY"', upgrade_block)
+        self.assertNotIn("rol_agent.info", upgrade_block)
+        for key in ("$MAIN_ENV_FILE", "$GROQ_ENV_FILE", "$OPENROUTER_ENV_FILE"):
+            self.assertIn(f'[ -f "{key}" ] ||', installer)
+        self.assertIn("s/sk-or-v1-[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g", installer)
+        self.assertIn("_SECRET_OPENROUTER_API_KEY", installer)
+        self.assertIn(".env providers/groq.env providers/openrouter.env", installer)
 
     def test_ci_workflow_covers_tests_syntax_and_smoke(self) -> None:
         content = CI_WORKFLOW.read_text(encoding="utf-8")
