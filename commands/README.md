@@ -23,8 +23,8 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | Setare | Fișier | Cum afectează |
 | --- | --- | --- |
 | `COOLDOWN_SECONDS` | `.env` | Interval minim între mesaje (`Cooldown`); `dispatch_message` și `!check` ignoră mesajele din fereastră. |
-| `MAX_INPUT_CHARS` | `providers/openrouter.env` / `providers/groq.env` | Trunchierea inputului înainte de provider, cu avertisment pe Discord. |
-| `TIMEOUT_SECONDS` | `providers/openrouter.env` / `providers/groq.env` | Timeout ferm al apelului HTTP; la expirare se trimite mesaj controlat. |
+| `MAX_INPUT_CHARS` | `providers/groq.env` (global, pentru `dispatch_message`) | Trunchierea inputului înainte de provider, cu avertisment pe Discord. `MAX_INPUT_CHARS` din `providers/openrouter.env` limitează separat cererea către OpenRouter (#85). |
+| `TIMEOUT_SECONDS` | `providers/groq.env` (global, pentru `ResourceLimits` / `!check`) | Timeout de referință al gărzilor; la expirare se trimite mesaj controlat. `TIMEOUT_SECONDS` din `providers/openrouter.env` setează timeout-ul clientului HTTP OpenRouter (#85). |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | `providers/openrouter.env` | Primul provider încercat de `!check` și de mesaje; la eroare se face fallback la Groq. |
 | `GROQ_API_KEY`, `GROQ_MODEL` | `providers/groq.env` | Provider de fallback; `!check` îl folosește dacă OpenRouter nu răspunde. |
 | `DISCORD_CHANNEL_ID`, `DISCORD_USER_ID` | `.env` | Allowlist-ul din `security/allowlist.py` filtrează mesajele **înainte** să ajungă la comenzi. |
