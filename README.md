@@ -1,38 +1,41 @@
-# 🤖 Discord Bridge (`v0.0.3` — OpenRouter + GroqCloud, fallback automat)
+# 🤖 Discord Bridge (`v0.0.3`)
 
-Un agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal privat de **Discord** cu modele LLM prin **OpenRouter** (prioritar), cu fallback automat pe **GroqCloud**. Rulează ca serviciu `systemd`, izolat per director (fiecare folder are propriile fișiere `.env` și propria unitate de serviciu).
+Agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal privat de **Discord** cu modele LLM prin **OpenRouter** (prioritar), cu fallback automat pe **GroqCloud**. Rulează ca serviciu `systemd`, izolat per director: fiecare folder are propriile fișiere `.env`, propriul rol (`rol_agent.info`) și propria unitate de serviciu.
 
-## 📦 Ce conține acest repository (bootstrap)
-
-În `v0.0.1`, repository-ul conține doar bootstrap-ul minim:
-* `install.sh` — scriptul de instalare/generare a structurii proiectului.
-* `README.md` — documentația de instalare și utilizare.
-* `LICENSE` — licența MIT.
-
-## 🛠️ Ce face `install.sh`
-
-Rularea `./install.sh` pregătește local arhitectura proiectului **fără să suprascrie** fișierele locale deja completate (`.env`, `providers/groq.env`, `providers/openrouter.env`, `rol_agent.info`, `discord-agent.py`).
-
-Scriptul:
-* instalează `curl` și `uv` dacă lipsesc;
-* creează directoarele `commands/`, `providers/`, `tests/`, `deploy/`;
-* generează/actualizează șabloanele: `.gitignore`, `.env.example`, `providers/groq.env.example`, `providers/openrouter.env.example`, `deploy/discord-local-dispecer.service.example`;
-* creează (dacă lipsesc) fișierele locale: `.env`, `providers/groq.env`, `providers/openrouter.env`, `rol_agent.info`, `discord-agent.py`;
-* generează validatorul `tests/check_config.py` și unitatea `deploy/<nume-folder>.service`;
-* pregătește mediul Python cu `uv` și rulează verificarea inițială de configurare.
-
-### Structura generată local
-
-* `commands/` — pachet pentru comenzile agentului (schelet în `v0.0.1`, pregătit pentru comenzi precum `!help`, `!check`).
-* `providers/` — configurare LLM (`openrouter.env` + `groq.env`, cu șabloanele `*.env.example` și modulele Python).
-* `tests/` — validator pre-pornire (`check_config.py`).
-* `deploy/` — șablon și unitate `systemd` generate pentru folderul curent.
-* `discord-agent.py` & `rol_agent.info` — entrypoint și rolul agentului.
-* `.gitignore` & `.env.example` — protecție pentru secretele locale.
+- **Text-only**, fără atașamente sau slash commands.
+- **Allowlist strict**: răspunde unui singur utilizator, într-un singur canal, fără privilegii pe server.
+- **Secrete locale**, redactate în loguri și în mesajele Discord.
+- **Fallback automat**: OpenRouter → GroqCloud, iar în cadrul Groq o coadă de modele free.
 
 ---
 
-## 🚀 Instalare pe Raspberry Pi
+## 📦 Ce conține repository-ul
+
+Toate fișierele de aplicație vin **direct din repo** (`discord-agent.py`, `commands/`, `providers/`, `security/`, `deploy/`); `install.sh` **nu** generează un stub și **nu** suprascrie codul sau fișierele locale deja completate.
+
+| Cale | Rol |
+| --- | --- |
+| `install.sh` | Installer / configurare ghidată / upgrade / switch de versiune. |
+| `discord-agent.py` | Punct de intrare Discord (`AgentHandler`, `build_client`, `build_command_registry`), cu logging securizat. |
+| `commands/` | `!help`, `!check` și dispecerul de mesaje (`dispatch.py`). Vezi [`commands/README.md`](commands/README.md). |
+| `providers/` | Provideri async OpenRouter și Groq, lanțul de fallback și șabloane `*.env.example`. Vezi [`providers/README.md`](providers/README.md). |
+| `security/` | Allowlist, redactare secrete, limite și gărzi de resurse, parsare configurare. |
+| `tests/` | Validatorul `check_config.py` + suita unitară (`test_*.py`, fără rețea/secrete reale). |
+| `deploy/discord-local-dispecer.service.example` | Șablon unitate `systemd`. |
+| `.env.example`, `providers/*.env.example`, `rol_agent.info` | Șabloane de configurare și rolul implicit al agentului. |
+
+> În repo rămân doar șabloanele `*.env.example`; `.env`, `*.env` și `*.service` sunt ignorate de Git.
+
+## Cerințe
+
+- Linux / Raspberry Pi cu `systemd` (pentru rulare ca serviciu), `curl` și `uv` (installerul le instalează dacă lipsesc);
+- Python ≥ 3.11 (gestionat de `uv`);
+- acces la rețea către Discord, `https://openrouter.ai/` și/sau `https://api.groq.com/`;
+- cel puțin o cheie API de provider LLM (`OPENROUTER_API_KEY` sau `GROQ_API_KEY`).
+
+---
+
+## 🚀 Instalare
 
 ```bash
 git clone https://github.com/peviitor-ro/discord-local-dispecer
@@ -41,140 +44,126 @@ chmod +x install.sh
 ./install.sh
 ```
 
-După rularea installer-ului:
-1. Completează variabilele de configurare în fișierele locale (folosește **exact** numele de mai jos, deoarece codul Python le citește după aceste nume).
+`install.sh`:
+* instalează `curl` și `uv` dacă lipsesc;
+* creează folderele locale (`commands/`, `providers/`, `security/`, `tests/`, `deploy/`);
+* verifică prezența fișierelor din repo și sincronizează șabloanele `.env.example`, `providers/groq.env.example`, `providers/openrouter.env.example` doar când lipsesc;
+* creează (doar dacă lipsesc) `.env`, `providers/groq.env`, `providers/openrouter.env` și `rol_agent.info`, cu `chmod 600`;
+* în **terminal real (TTY)** ghidează introducerea cheilor și a rolului, fără să afișeze secretele:
+  1. `DISCORD_TOKEN`, 2. `DISCORD_CHANNEL_ID`, 3. `DISCORD_USER_ID`,
+  4. `GROQ_API_KEY`, 5. `OPENROUTER_API_KEY` (ENTER = sari), 6. `COOLDOWN_SECONDS`,
+  7. rolul agentului (ENTER = păstrează implicitul);
+* generează `deploy/<nume-folder>.service`, validează configurarea (`tests/check_config.py`), rulează testele unitare și pornește serviciul `systemd` (cere `sudo`).
 
-   **Fișier:** `.env`
-   ```env
-   DISCORD_TOKEN=
-   DISCORD_CHANNEL_ID=
-   DISCORD_USER_ID=
-   COOLDOWN_SECONDS=2
-   ```
+> ⚠️ **Nu rula `./install.sh` printr-un agent/LLM sau în CI pentru a introduce chei**: configurarea ghidată necesită TTY real, ca secretele să nu ajungă în terminal capturat, loguri sau ctx. Pentru verificări automate există `./install.sh --non-interactive` (nu cere și nu citește secrete).
 
-   **Fișier:** `providers/groq.env`
-   ```env
-   GROQ_API_KEY=
-   GROQ_MODEL="openai/gpt-oss-120b"
-   MAX_INPUT_CHARS=8000
-   MAX_OUTPUT_TOKENS=4096
-   TIMEOUT_SECONDS=25
-   ```
+### Configurare manuală (dacă nu ai folosit promptul ghidat)
 
-   **Fișier:** `providers/openrouter.env` (opțional; recomandat — e încercat primul)
-   ```env
-   OPENROUTER_API_KEY=
-   OPENROUTER_MODEL="openrouter/free"
-   MAX_INPUT_CHARS=8000
-   MAX_OUTPUT_TOKENS=4096
-   TIMEOUT_SECONDS=25
-   ```
+Completează valorile în fișierele locale, folosind **exact** numele de variabile de mai jos:
 
-   > Completează doar valorile tale locale în aceste fișiere. Nu le publica în Git (`.env` și `*.env` sunt ignorate; în repo rămân doar `*.env.example`).
+**`.env`**
+```env
+DISCORD_TOKEN=
+DISCORD_CHANNEL_ID=
+DISCORD_USER_ID=
+COOLDOWN_SECONDS=2
+```
 
-2. Validează configurarea: `uv run tests/check_config.py`
-3. Installerul instalează și pornește automat serviciul `systemd` la final (în terminal real, cere `sudo`). Verifici cu `sudo systemctl status discord-bridge` și `sudo journalctl -u discord-bridge -f`.
+**`providers/openrouter.env`** (recomandat; primul provider încercat)
+```env
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL="openrouter/free"
+MAX_INPUT_CHARS=8000
+MAX_OUTPUT_TOKENS=4096
+TIMEOUT_SECONDS=25
+```
 
-> Notă: până completezi cel puțin o cheie de provider (`OPENROUTER_API_KEY` sau `GROQ_API_KEY`), `tests/check_config.py` va raporta configurarea incompletă (comportament normal).
+**`providers/groq.env`** (provider de fallback)
+```env
+GROQ_API_KEY=
+GROQ_MODEL="openai/gpt-oss-120b"
+MAX_INPUT_CHARS=8000
+MAX_OUTPUT_TOKENS=4096
+TIMEOUT_SECONDS=25
+```
 
-În terminal real, installerul întreabă și **rolul agentului** (system promptul salvat în `rol_agent.info`, folosit de răspunsuri și de `!help`): ENTER lasă promptul implicit, iar un text custom îl înlocuiește. Pentru a schimba rolul mai târziu fără a pierde cheile existente, rulează `./install.sh --renew` (ENTER la fiecare pas păstrează valoarea curentă, inclusiv rolul).
+**`rol_agent.info`** — system promptul folosit la fiecare răspuns și afișat (redactat) de `!help`.
 
-### 🛡️ Gărzi de resurse (anti-spam & stabilitate)
+Atenție la permisiuni: `chmod 600 .env providers/*.env rol_agent.info`. Nu publica aceste fișiere în Git, chat, GitHub Issue sau către un LLM/AI; dacă ai partajat o cheie, **reseteaz-o imediat** în [OpenRouter](https://openrouter.ai/keys) / [Groq Console](https://console.groq.com/keys) / [Discord Developer Portal](https://discord.com/developers/applications).
 
-| Variabilă | Fișier | Default | Rol |
-| --- | --- | --- | --- |
-| `COOLDOWN_SECONDS` | `.env` | `2` | Interval minim între mesajele acceptate (ceas monotonic); mesajele din această fereastră sunt ignorate, fără apel API. |
-| `MAX_INPUT_CHARS` | `providers/groq.env` / `providers/openrouter.env` | `8000` | Limită de input; mesajele mai lungi sunt tăiate automat, cu avertisment scurt pe Discord. Valori peste `8000` pot depăși contextul modelelor gratuite Groq. |
-| `TIMEOUT_SECONDS` | `providers/groq.env` / `providers/openrouter.env` | `25` | Timeout ferm pentru apelul HTTP; la expirare sau HTTP 429 (rate limit), se încearcă fallback-ul, iar dacă toate eșuează botul răspunde controlat. |
-
-`tests/check_config.py` validează aceste valori și folosește defaulturile sigure de mai sus când lipsesc (cu avertisment). Pentru HTTP 429, timpul din header-ul `retry-after` este folosit intern pentru a prelungi cooldown-ul, fără a fi afișat pe Discord.
+Validează apoi: `uv run tests/check_config.py`. Validatorul cere **cel puțin un provider configurat**; avertizează (fără să eșueze) pentru cheia lipsă a celuilalt provider sau pentru limite omise (folosește defaulturile sigure).
 
 ---
 
-## 💬 Discord — setări (permisiuni minime, doar pe canal)
+## ☁️ Provideri LLM și fallback
+
+Ordinea este **explicită** în `providers/fallback.py` (`PROVIDER_ORDER = ("openrouter", "groq")`), fără auto-discovery:
+
+1. **OpenRouter** (`https://openrouter.ai/api/v1/chat/completions`) — cheia `OPENROUTER_API_KEY`, modelul implicit `openrouter/free` (router care alege automat un model gratuit disponibil). Îl poți schimba în `OPENROUTER_MODEL` cu orice ID din catalog (ex. `google/gemini-2.5-flash:free`).
+2. **GroqCloud** (`https://api.groq.com/openai/v1/chat/completions`) — cheia `GROQ_API_KEY`, modelul `GROQ_MODEL` (`openai/gpt-oss-120b`), apoi coada `DEFAULT_FALLBACK_MODELS` din `providers/groq.py`: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`.
+
+Se face fallback automat când OpenRouter nu are cheie, nu răspunde (timeout / eroare de rețea), răspunde cu `HTTP 429`, `401/403`, `408` sau `5xx`. În cadrul Groq nu se schimbă modelul pe `400/401/403` (eroare de cheie/cerere, nu de disponibilitate). Pe Discord ajung doar mesaje sigure (`SAFE_ERROR_MESSAGES`), niciodată body-ul HTTP sau stack trace-ul.
+
+> Modelele Groq sunt retrase periodic ([deprecieri](https://console.groq.com/docs/deprecations)); de exemplu `llama-3.3-70b-versatile` a fost dezactivat pentru conturile free/developer la 16.08.2026. Dacă vezi `HTTP 404`, actualizează `GROQ_MODEL`.
+
+### Limite de resurse (sursa de adevăr: `security/config.py`)
+
+| Variabilă | Fișier citit de agent | Default | Rol |
+| --- | --- | --- | --- |
+| `COOLDOWN_SECONDS` | `.env` | `2` | Interval minim între mesajele acceptate (ceas monotonic); mesajele din fereastră sunt ignorate fără apel API. |
+| `MAX_INPUT_CHARS` | `providers/groq.env` | `8000` | Trunchierea inputului în `dispatch_message`, cu avertisment scurt pe Discord. `MAX_INPUT_CHARS` din `providers/openrouter.env` limitează separat trunchierea cererii către OpenRouter. |
+| `MAX_OUTPUT_TOKENS` | `providers/groq.env` / `providers/openrouter.env` | `4096` | Numărul maxim de tokenuri cerute în răspunsul fiecărui provider. |
+| `TIMEOUT_SECONDS` | `providers/groq.env` | `25` | Timeout ferm pentru garda `!check` / `ResourceLimits`; `TIMEOUT_SECONDS` din `providers/openrouter.env` setează timeout-ul clientului HTTP OpenRouter. |
+
+Valori peste `8000` pentru `MAX_INPUT_CHARS` declanșează un avertisment în validator (modelele free au fereastră de context limitată). Pentru `HTTP 429`, `retry-after` (max 60 s) prelungește cooldown-ul de la momentul primirii răspunsului; valoarea nu e afișată pe Discord.
+
+---
+
+## 💬 Discord — permisiuni minime, doar pe canal
 
 Botul **nu primește niciun privilegiu la nivel de server**. Permisiunile i se acordă **exclusiv pe canalul din `DISCORD_CHANNEL_ID`**.
 
-### 1. Invită botul fără permisiuni pe server
+1. **Invită botul fără permisiuni pe server** — în *Discord Developer Portal → OAuth2 → URL Generator*: bifezi doar scope `bot` (nu `applications.commands`), lași **toate Bot Permissions debifate** (`permissions=0`):
+   ```
+   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=0
+   ```
+   Înlocuiești `<APPLICATION_ID>` cu **Application ID**, nu ID-ul botului. Avertismentul Discord despre lipsa permisiunilor este exact ce dorim.
+2. **Acordă permisiuni DOAR pe canalul permis** — click dreapta pe canal → *Edit Channel → Permissions* → adaugă rolul/membrul botului și setează doar **View Channel**, **Send Messages** și **Read Message History** pe ✅ Allow. Restul lasă neutral; nu bifa **Administrator**, **Manage Messages**, **Mention @everyone**, **Embed Links** sau **Attachments**.
+3. **Activează `Message Content Intent`** — în *Developer Portal → Bot → Privileged Gateway Intents*, setează **ON**. Fără el, botul nu citește mesajele, deci nici `!help`, `!check` sau răspunsurile nu funcționează.
+4. **ID-uri în `.env`** — cu *Settings → Advanced → Developer Mode ON*: click dreapta pe canal → *Copy Channel ID* (`DISCORD_CHANNEL_ID`), click dreapta pe propriul avatar → *Copy User ID* (`DISCORD_USER_ID`).
 
-În **Discord Developer Portal → OAuth2 → URL Generator**:
-* **Scopes:** bifezi doar `bot` (nu `applications.commands` — nu există slash commands).
-* **Bot Permissions:** lași **toate debifate** (linkul va avea `permissions=0`).
-
-Link echivalent (înlocuiești `<APPLICATION_ID>` cu **Application ID** din pagina aplicației, nu ID-ul botului):
-
-```
-https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=0
-```
-
-Discord va afișa un avertisment că botul nu are permisiuni — este exact ce dorim.
-
-### 2. Acordă permisiuni DOAR pe canalul permis
-
-1. Click dreapta pe canalul din `DISCORD_CHANNEL_ID` → **Edit Channel → Permissions** (*Editare canal → Permisiuni canal*).
-2. La **Roles / Members**, adaugă **rolul botului** (Discord îl creează automat la invitare cu numele botului) sau selectează direct membrul botului.
-3. Setează **doar** aceste 3 permisiuni pe ✅ **Allow**:
-   * **View Channel** (*Vizualizare canal*) — să primească mesajele;
-   * **Send Messages** (*Trimite mesaje*) — răspunsurile și indicatorul `typing...`;
-   * **Read Message History** (*Citește istoricul mesajelor*) — recomandat.
-4. Restul lasă **neutral** (sau ❌ Deny) și apasă **Save**. Nu bifa **Administrator**, **Manage Messages**, **Mention @everyone**, **Embed Links** sau **Attachments** — botul trimite doar text simplu, fără mențiuni.
-
-Rezultat: botul nu vede și nu poate scrie în niciun alt canal din server. În plus, codul aplică allowlist strict: răspunde doar la mesajele lui `DISCORD_USER_ID` din `DISCORD_CHANNEL_ID`, iar restul sunt ignorate silențios.
-
-### 3. Activează `Message Content Intent` (obligatoriu, nu e permisiune OAuth2)
-
-În **Discord Developer Portal → Bot → Privileged Gateway Intents**, activează **`Message Content Intent`** (**ON**). Fără această setare, botul nu poate citi conținutul mesajelor, deci `!help`, `!check` și răspunsurile către providerii LLM nu vor funcționa.
-
-### ID-uri necesare în `.env`
-
-Cu **Settings → Advanced → Developer Mode ON**: click dreapta pe canal → **Copy Channel ID** (`DISCORD_CHANNEL_ID`) și click dreapta pe propriul avatar → **Copy User ID** (`DISCORD_USER_ID`).
-
-După configurare, rulează `./install.sh` într-un terminal real: installerul pornește automat serviciul `systemd` (`sudo systemctl enable --now discord-bridge`). Apoi trimite un mesaj în canalul permis, urmat de `!help` / `!check`.
+Rezultat: codul aplică allowlist strict (`security/allowlist.py`) — răspunde doar la mesajele lui `DISCORD_USER_ID` din `DISCORD_CHANNEL_ID`; restul sunt ignorate silențios.
 
 ---
 
-## ☁️ Provideri LLM — OpenRouter și GroqCloud
+## 🧩 Comenzi
 
-Ordinea de fallback este **explicită**: întâi **OpenRouter** (`providers/openrouter.env`), apoi **GroqCloud** (`providers/groq.env`). Dacă OpenRouter lipsește, nu are cheie, răspunde cu eroare/429/timeout/indisponibil, botul trece automat la Groq. În cadrul Groq, se încearcă modelul configurat, apoi lista de modele free din `providers/groq.py` (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`).
+Comenzile sunt înregistrate explicit în `build_command_registry()` din `discord-agent.py` (fără auto-discovery) și trec prin aceeași gardă de cooldown ca mesajele obișnuite:
 
-### OpenRouter (`OPENROUTER_API_KEY`)
+| Comandă | Ce face |
+| --- | --- |
+| `!help` | Afișează `🤖 **Comenzi active:**` și `📋 **Rol agent:**` din `rol_agent.info` (cu redactarea eventualelor secrete din rol). |
+| `!check` | Health-check real prin lanțul OpenRouter → Groq: trimite `ping`, apoi afișează `✅ Conexiune LLM: OK (<provider>)`, latența în ms, `🤖 Model: <modelul care a răspuns>`, gărzile active și răspunsul de test (`pong`). La eroare afișează un mesaj sigur și prelungește cooldown-ul pe `429`. |
 
-1. Obține cheia din [OpenRouter → Keys](https://openrouter.ai/keys) (**Create API Key**); copiază-o imediat.
-2. `./install.sh` o cere la instalarea nouă (pasul 5), fără s-o afișeze; se salvează în `providers/openrouter.env` cu `chmod 600`. Modelul implicit `openrouter/free` alege automat un model gratuit disponibil; îl poți schimba în `OPENROUTER_MODEL` (ex. `google/gemini-2.5-flash:free`).
-3. > ⚠️ **NU lipi cheia în chat, GitHub Issue sau către vreun LLM/AI.** Dacă ai partajat-o, reseteaz-o imediat în OpenRouter.
-
-### GroqCloud — setări (obținere `GROQ_API_KEY` și model)
-
-Răspunsurile sunt generate prin [GroqCloud](https://console.groq.com/). Cheia API se obține din consolă și se introduce **doar** prin installer, în terminal real.
-
-### 1. Obține cheia API
-
-1. Autentifică-te în [Groq Console](https://console.groq.com/).
-2. Mergi la **API Keys** → **`https://console.groq.com/keys`** → **Create API Key**.
-3. Copiază cheia imediat (**se afișează o singură dată**); dacă o pierzi, generează alta și șterge-o pe cea veche.
-
-> ⚠️ **NU lipi cheia în chat, GitHub Issue sau către vreun LLM/AI.** Dacă ai partajat-o deja, reseteaz-o imediat din Groq Console (*Delete* → *Create API Key*).
-
-### 2. Introdu cheia în configurare
-
-- La instalarea inițială, `./install.sh` o cere la **pasul 4 (`GROQ_API_KEY`)**, fără să o afișeze.
-- Pentru a o schimba ulterior, rulează `./install.sh --renew` într-un terminal real (TTY) și introdu noua cheie la pasul 4 (pasul 5 e pentru OpenRouter); ENTER păstrează valoarea veche, neafișată.
-
-Cheia este salvată în `providers/groq.env` cu permisiuni `chmod 600` și nu e urmărită de Git (în repo rămâne doar `providers/groq.env.example`).
-
-### 3. Modelul activ (`GROQ_MODEL`)
-
-Modelul default în `providers/groq.env.example` este `GROQ_MODEL="openai/gpt-oss-120b"`, recomandat de Groq ca înlocuitor pentru `llama-3.3-70b-versatile` (retras la 16.08.2026 pentru conturile free/developer → `HTTP 404`). Dacă vrei alt model, verifică lista de modele active și [deprecierile](https://console.groq.com/docs/deprecations) înainte de a schimba valoarea în `providers/groq.env`.
-
-### 4. Verificare
-
-Trimite **`!check`** în canalul permis: trebuie să răspundă cu `✅ Conexiune LLM: OK (openrouter)` sau `✅ Conexiune LLM: OK (groq)`, latență, modelul care a răspuns efectiv și `pong`. La **HTTP 429** (limită de rată / cotă gratuită), se încearcă următorul provider/model; dacă toate eșuează, botul răspunde controlat și prelungește automat cooldown-ul cu timpul din `retry-after`.
+Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 
 ---
 
-## ⬆️ Upgrade de la `v0.0.2` la `v0.0.3` (`install.sh --upgrade`)
+## 🛡️ Securitate și gărzi
 
-Dacă ai deja o instalare `v0.0.2` funcțională, **nu folosi `--version`** (acela e distructiv și șterge cheile). Rulează în terminal real (TTY):
+- **Allowlist strict**: canal + utilizator verificați înainte de orice procesare; fără privilegii pe server.
+- **Cooldown monotonic** (`Cooldown` în `security/resource_guards.py`): imun la ajustările de ceas NTP de pe Raspberry Pi; extensia pe `429` pornește de la primirea răspunsului.
+- **Trunchiere input** la `MAX_INPUT_CHARS`, cu notificare pe Discord.
+- **Timeout ferm** pe clientul HTTP `httpx.AsyncClient` (client partajat pentru connection pooling, închis la oprirea agentului).
+- **Redactare secrete** (`security/redaction.py`): `SecretRegistry` încarcă valorile exacte din `.env`, `providers/groq.env`, `providers/openrouter.env`, iar filtrul global de logging acoperă `msg`, `args`, traceback-uri și handler-e adăugate ulterior de librării terțe. Pattern-uri statice pentru tokeni Discord, `gsk_...` și `sk-or-v1-...`. Valorile nu ajung niciodată în argv-ul proceselor copii și sunt șterse la ieșirea din `install.sh`.
+- **Răspunsuri sigure**: doar `SAFE_ERROR_MESSAGES`; răspunsul LLM trece prin `secrets.redact()` și este împărțit în max. 3 bucăți de ≤ 1900 caractere (`split_for_discord`), fără mențiuni (`allowed_mentions=none()`).
+- **Unitate `systemd` hardened**: `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp=true`, `ReadWritePaths=<folder proiect>`, `ExecStartPre` rulează validatorul înainte de pornirea agentului.
+
+---
+
+## ⬆️ Upgrade, reconfigurare și versiuni
+
+### Upgrade de la `v0.0.2` la `v0.0.3` (fără pierderea cheilor)
 
 ```bash
 git pull
@@ -182,39 +171,91 @@ chmod +x install.sh
 ./install.sh --upgrade
 ```
 
-Ce face `--upgrade`:
-* **păstrează intacte** `.env`, `providers/groq.env` și `rol_agent.info` (inclusiv `DISCORD_TOKEN`, `DISCORD_CHANNEL_ID`, `DISCORD_USER_ID`, `GROQ_API_KEY`, `GROQ_MODEL`, cooldown și rolul personalizat);
-* generează doar **fișierele lipsă** (`providers/openrouter.env.example`, `providers/openrouter.env`) și actualizează fișierele de sistem/serviciu din repo;
-* **întreabă doar `OPENROUTER_API_KEY`** (fără s-o afișeze); ENTER o lasă goală, caz în care botul continuă să folosească Groq ca și până acum;
-* revalidază configurarea (`tests/check_config.py`), rulează testele unitare și reîncarcă serviciul `systemd`.
+`--upgrade` (necesită TTY real):
+* **păstrează intacte** `.env`, `providers/groq.env` și `rol_agent.info` (token Discord, ID-uri, `GROQ_API_KEY`, `GROQ_MODEL`, cooldown, rol personalizat);
+* generează doar **fișierele lipsă** (în particular `providers/openrouter.env.example`, `providers/openrouter.env` și `deploy/<nume>.service`), fără să le suprascrie pe cele existente;
+* **întreabă doar `OPENROUTER_API_KEY`** (fără s-o afișeze); ENTER o lasă goală, iar botul continuă să folosească Groq;
+* revalidează configurarea, rulează testele unitare și reinstalează/activează unitatea `systemd`; dacă serviciul era deja pornit cu codul v0.0.2, repornește-l cu `sudo systemctl restart <nume-serviciu>`.
 
-După upgrade, Validatorul acceptă **cel puțin un provider configurat** (Groq sau OpenRouter), deci o instalare v0.0.2 cu doar `GROQ_API_KEY` rămâne validă. Pentru a adăuga cheia OpenRouter mai târziu: `./install.sh --renew` (ENTER la toate celelalte pasuri păstrează valorile curente).
+O instalare v0.0.2 cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel puțin un provider). Nu folosi `--version` pentru upgrade: acela e **distructiv**.
 
-> Pentru a schimba toate valorile (inclusiv rolul agentului), folosește `./install.sh --renew`. `--upgrade` și `--renew` nu pot fi combinate și ambele necesită terminal real (nu agent/LLM/CI).
+### Reconfigurare (`--renew`)
+
+`./install.sh --renew` (alias `--reconfigure`, TTY real) reîntreabă toate valorile, inclusiv rolul agentului; ENTER la orice pas păstrează valoarea veche, neafișată. Folosește-l pentru a adăuga/înlocui ulterior `OPENROUTER_API_KEY` sau pentru a schimba rolul.
+
+### Schimbarea versiunii (`--version`, distructiv)
+
+```bash
+./install.sh --version=v0.0.2 --yes   # sau --version=v0.0.1 / --version=latest
+```
+
+⚠️ **Clean slate**: șterge **tot** din folderul proiectului (inclusiv `.env`, `providers/*.env`, `rol_agent.info`), păstrând doar `.git`, apoi aplică sursa țintei și rulează installerul acelei versiuni. În TTY se cere confirmarea `🔐 Sigur? [y/N]`; `--yes` confirmă automat. `./install.sh` și `--renew` / `--upgrade` **nu** schimbă versiunea instalată.
 
 ---
 
-## 🔄 Schimbarea versiunii (`--version`)
+## ⚙️ systemd
 
-Pentru a trece pe o altă versiune, rulează installerul cu `--version`:
+Numele unității este **numele folderului proiectului** (ex. pentru `discord-local-dispecer`: `discord-local-dispecer.service`), generat în `deploy/`:
 
 ```bash
-./install.sh --version=v0.0.2      # sau --version v0.0.2
-./install.sh --version=v0.0.1      # bootstrap-ul original
-./install.sh --version=latest      # ultimul cod de pe main
+sudo systemctl status discord-local-dispecer
+sudo journalctl -u discord-local-dispecer -f
+sudo systemctl restart discord-local-dispecer
 ```
 
-> ⚠️ **Operație distructivă (clean slate):** se șterge **tot** din folderul proiectului, inclusiv `.env`, `providers/groq.env`, `providers/openrouter.env` și `rol_agent.info` (cheile reale se pierd), păstrând doar `.git`. În terminal real se cere confirmarea `🔐 Sigur? [y/N]`; în script/CI folosește `--yes` (ex. `./install.sh --version=v0.0.2 --yes`).
+Dacă pornirea automată din installer a eșuat (lipsă `sudo`/`systemd`), instalează manual:
 
-După aplicarea sursei, installerul **acelei versiuni** rulează automat, deci nu rămâi cu un folder incomplet:
+```bash
+sudo cp deploy/discord-local-dispecer.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now discord-local-dispecer
+```
 
-| Țintă | Ce obții |
-| --- | --- |
-| `v0.0.1` | Tagul conține doar `install.sh`, `README.md`, `LICENSE`; installerul lui v0.0.1 generează structura, `.env.example`, `tests/check_config.py`, unitatea `systemd` și un **`discord-agent.py` stub** (nu e încă agentul Discord/Groq). **Nu** cere chei și **nu** pornește `systemd`: completează `.env` / `providers/groq.env` și urmează pașii afișați la final. Dacă ai serviciul `discord-bridge` pornit de pe v0.0.2, oprește-l întâi (`sudo systemctl stop discord-bridge`). |
-| `v0.0.2` | Arborele complet al tag-ului + installerul v0.0.2 (configurare, serviciu `systemd`, teste). |
-| `latest` | Bootstrap-ul de pe `main` (3 fișiere) + installerul de pe `main`, care regenerează restul. |
+### Dezinstalare
 
-Tagurile prezente local în Git se extrag **offline**; `latest` și tagurile absente local se descarcă de pe GitHub (necesită rețea). Comanda simplă `./install.sh` și `./install.sh --renew` **nu** ating versiunea instalată.
+```bash
+sudo systemctl disable --now discord-local-dispecer
+sudo rm -f /etc/systemd/system/discord-local-dispecer.service
+sudo systemctl daemon-reload
+```
+
+Înainte de a șterge folderul proiectului, salvează `.env`, `providers/*.env` și `rol_agent.info` dacă vrei să păstrezi configurarea.
+
+---
+
+## 🧯 Troubleshooting
+
+| Simptom | Cauză probabilă | Remediere |
+| --- | --- | --- |
+| `❌ CONFIGURARE INCOMPLETĂ` la instalare / pornire | Lipsesc `DISCORD_TOKEN`, ID-urile sau **ambele** chei de provider; ori un număr invalid în limite. | Completează fișierele din secțiunea *Configurare manuală*, apoi `uv run tests/check_config.py`. Valorile invalide nu sunt afișate în eroare. |
+| Botul nu răspunde deloc | `Message Content Intent` oprit, permisiuni *View/Send Messages* lipsă pe canal, sau ID canal/user greșite. | Verifică setările Discord din secțiunea dedicată și `DISCORD_CHANNEL_ID` / `DISCORD_USER_ID`; caută erori în `journalctl -u <serviciu> -f`. |
+| `⚠️ Limita de cereri a fost atinsă. Încearcă din nou în câteva secunde.` | HTTP 429 pe OpenRouter și pe toate modelele Groq (cotă gratuită). | Așteaptă backoff-ul aplicat automat din `retry-after`; verifică soldul/cota în consola providerului sau adaugă cheia celuilalt provider. |
+| `⚠️ Cererea a expirat. Încearcă din nou în câteva secunde.` | Timeout HTTP (`TIMEOUT_SECONDS`) sau rețea lentă. | Crește ușor `TIMEOUT_SECONDS` (minim acceptat în `security/config.py`), verifică accesul la rețea, apoi `sudo systemctl restart <serviciu>`. |
+| Răspunsuri doar de la Groq | `OPENROUTER_API_KEY` lipsă/goală sau OpenRouter returnează eroare (fallback automat). | Verifică `providers/openrouter.env` și logurile; rulează `!check` pentru a vedea providerul care răspunde efectiv. |
+| `HTTP 404` de la Groq | Modelul din `GROQ_MODEL` a fost retras. | Setează `GROQ_MODEL="openai/gpt-oss-120b"` (vezi [deprecieri](https://console.groq.com/docs/deprecations)). |
+| Testele installerului eșuează după editări locale | Fișiere din repo modificate fără sincronizarea șabloanelor / validatorului. | Restaurează fișierele tracked (`git status`) și rulează `uv run python -m unittest discover -s tests -p 'test_*.py'`. |
+| `❌ --upgrade necesită un terminal real (TTY)` | Comanda a fost rulată printr-un agent/script/CI. | Ruleaz-o direct într-un terminal pe Raspberry Pi (Alt+F2 / SSH cu TTY). |
+
+---
+
+## 🚧 Limite cunoscute
+
+- **Text-only**: atașamentele, imaginile și comenzile slash nu sunt procesate.
+- **Un singur canal + un singur utilizator** per instanță (`DISCORD_CHANNEL_ID`, `DISCORD_USER_ID`); pentru mai multe canale, rulează instanțe izolate în foldere separate, cu unități `systemd` distincte.
+- **Cotele gratuite** ale OpenRouter și Groq se pot epuiza; fallback-ul reduce întreruperile, dar nu le elimină.
+- **Linux / systemd** (installerul folosește `sudo apt-get`, `uv` și `systemctl`); nu e testat pe Windows/macOS.
+
+---
+
+## ✅ Release checklist (`v0.0.3`)
+
+1. Toate configurațiile și șabloanele sincronizate: `.env.example`, `providers/*.env.example`, `tests/check_config.py`, `install.sh`, `security/*`, `providers/*`, `README.md` (regulă în [`AGENTS.md`](AGENTS.md)).
+2. `bash -n install.sh` fără erori.
+3. `uv run python -m unittest discover -s tests -p 'test_*.py'` — toate testele PASS.
+4. Smoke în copie temporară: `./install.sh --non-interactive`; verifică și `--upgrade` pe o copie cu configurare v0.0.2 (cheile păstrate, doar `OPENROUTER_API_KEY` cerut).
+5. CI verde (`.github/workflows/ci.yml`: syntax, unittest, smoke).
+6. Smoke pe Raspberry Pi: `git pull && ./install.sh --upgrade`, `!help`, `!check` (confirmă providerul/modelul), mesaj normal, `journalctl -u <serviciu>` fără secrete.
+7. Tag `v0.0.3` pe `main` după merge-ul PR-urilor; verifică `git tag` și `gh release`.
 
 ---
 
