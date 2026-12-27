@@ -161,6 +161,29 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("agy login --no-browser", readme)
         self.assertIn("`agy`", readme)
 
+    def test_coding_cli_auto_install_is_slim_and_credential_free(self) -> None:
+        # #104: OpenCode + Kilo detectați și auto-instalați local (binar standalone,
+        # fără Node.js/credentiale); --non-interactive rămâne determinist.
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        fn = installer.split("ensure_coding_cli() {", 1)[1].split("\n}\n\nensure_opencode", 1)[0]
+        self.assertIn('OPENCODE_INSTALL_URL="https://opencode.ai/v2/install"', installer)
+        self.assertIn('KILO_INSTALL_URL="https://kilo.ai/cli/install"', installer)
+        self.assertIn('"$HOME/.opencode/bin"', installer)
+        self.assertIn('"$HOME/.kilo/bin"', installer)
+        self.assertIn('if [ "$NON_INTERACTIVE" -eq 1 ]; then', fn)
+        self.assertIn("command -v tar", fn)
+        self.assertIn('curl -fsSL "$url"', fn)
+        self.assertIn('if ! script="$(curl -fsSL "$url"', fn)
+        self.assertIn('"model": "opencode/big-pickle"', installer)
+        self.assertIn('! grep -q \'"model"\' "$OPENCODE_CONFIG"', installer)
+        self.assertNotIn("kilo.jsonc", installer)
+        for forbidden in ("npm install", "bun install", "pnpm", "kilo account login", "/connect", "OPENCODE_API_KEY"):
+            self.assertNotIn(forbidden, installer)
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("https://opencode.ai/v2/install", readme)
+        self.assertIn("https://kilo.ai/cli/install", readme)
+        self.assertIn("fără Node.js", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
