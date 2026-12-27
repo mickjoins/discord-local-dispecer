@@ -98,6 +98,28 @@ def _mention_ids(items: object) -> set[int]:
     return ids
 
 
+def _mention_parts(message: object) -> tuple[set[int], set[int]]:
+    """Extrage (user_ids, role_ids) din ``discord.Message`` sau obiecte de test.
+
+    În ``discord.py``, ``message.mentions`` e o listă de ``User``/``Member``,
+    iar rolurile stau în ``message.role_mentions``; ``raw_mentions`` /
+    ``raw_role_mentions`` sunt parse direct din conținut, deci funcționează
+    și când rolul/utilizatorul nu e în cache-ul guild-ului (#83).
+    """
+    mentions = getattr(message, "mentions", None)
+    if isinstance(mentions, (list, tuple, set)):
+        users = _mention_ids(getattr(message, "raw_mentions", None) or mentions)
+        roles = _mention_ids(
+            getattr(message, "raw_role_mentions", None)
+            or getattr(message, "role_mentions", ())
+        )
+        return users, roles
+    if mentions is not None:
+        # Compatibilitate cu obiectele care expun mentions.users / mentions.roles.
+        return _mention_ids(getattr(mentions, "users", ())), _mention_ids(getattr(mentions, "roles", ()))
+    return set(), set()
+
+
 def is_addressed_to_bot(message: object, *, bot_id: int | None = None) -> bool:
     """Filtrare mențiuni explicite (#78): ignoră mesajele adresate altcuiva.
 
@@ -105,12 +127,9 @@ def is_addressed_to_bot(message: object, *, bot_id: int | None = None) -> bool:
     Orice mențiune de rol (``<@&ID>``) sau de alt utilizator (``<@OTHER_ID>``)
     are prioritate și determină ignorarea mesajului, fără apel LLM/consum de cooldown.
     """
-    mentions = getattr(message, "mentions", None)
-    if mentions is None:
-        return True  # compatibilitate cu mesajele fără metadata de mențiuni
-    if _mention_ids(getattr(mentions, "roles", ())):
+    users, roles = _mention_parts(message)
+    if roles:
         return False
-    users = _mention_ids(getattr(mentions, "users", ()))
     if bot_id is not None:
         users.discard(bot_id)
     return not users
