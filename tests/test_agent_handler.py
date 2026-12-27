@@ -19,7 +19,7 @@ _SPEC.loader.exec_module(_discord_agent)
 AgentHandler = _discord_agent.AgentHandler
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
-from security.allowlist import Allowlist
+from security.allowlist import Allowlist, is_addressed_to_bot
 from security.redaction import REDACTED, SecretRegistry, friendly_error_message
 from security.resource_guards import (
     Cooldown,
@@ -64,6 +64,7 @@ def make_message(
     channel_id: int = 1,
     user_id: int = 2,
     attachments: list | None = None,
+    mentions: object | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         content=content,
@@ -71,6 +72,15 @@ def make_message(
         author=SimpleNamespace(id=user_id, bot=False),
         guild=SimpleNamespace(id=99),
         attachments=attachments or [],
+        mentions=mentions,
+    )
+
+
+def mentions(users=(), roles=(), everyone: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(
+        users=[SimpleNamespace(id=uid) for uid in users],
+        roles=[SimpleNamespace(id=rid) for rid in roles],
+        everyone=everyone,
     )
 
 
@@ -94,7 +104,9 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self) -> None:
         self.logger.handlers.clear()
 
-    def _handler(self, registry: CommandRegistry | None = None) -> AgentHandler:
+    def _handler(
+        self, registry: CommandRegistry | None = None, *, bot_id: int | None = None
+    ) -> AgentHandler:
         return AgentHandler(
             allowlist=self.allowlist,
             limits=self.limits,
@@ -102,6 +114,7 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
             registry=registry or self.registry,
             secrets=self.secrets,
             logger=self.logger,
+            bot_id=bot_id,
         )
 
     async def test_disallowed_message_is_ignored_silently(self) -> None:
@@ -209,6 +222,120 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(REDACTED, self.stream.getvalue())
         self.assertNotIn(FAKE_KEY, self.stream.getvalue())
         self.assertNotIn("Traceback", self.stream.getvalue())
+
+
+class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
+    """#78: răspunde doar la @bot, @everyone/@here sau fără mențiuni."""
+
+    BOT_ID = 999
+
+    def setUp(self) -> None:
+        self.stream = io.StringIO()
+        self.logger = logging.getLogger("test_mention_filter")
+        self.logger.setLevel(logging.DEBUG)
+        self.logger.propagate = False
+        self.logger.handlers.clear()
+        self.logger.addHandler(logging.StreamHandler(self.stream))
+        self.cooldown = Cooldown(2.0)
+        self.registry = CommandRegistry()
+        self.handler = AgentHandler(
+            allowlist=Allowlist(channel_id=1, user_id=2),
+            limits=ResourceLimits(),
+            cooldown=self.cooldown,
+            registry=self.registry,
+            secrets=SecretRegistry([FAKE_KEY]),
+            logger=self.logger,
+            bot_id=self.BOT_ID,
+        )
+
+    def tearDown(self) -> None:
+        self.logger.handlers.clear()
+
+    async def _run(self, content: str, mention_data: SimpleNamespace) -> tuple[list[str], list[str]]:
+        seen: list[str] = []
+
+        async def provider(text: str) -> ProviderResponse:
+            seen.append(text)
+            return ProviderResponse(ok=True, text="răspuns")
+
+        self.handler.provider_call = provider
+        message = make_message(content, mentions=mention_data)
+        await self.handler.on_message(message)
+        return message.channel.sent, seen
+
+    async def test_no_mentions_is_allowed(self) -> None:
+        sent, seen = await self._run("salut", mentions())
+        self.assertEqual(seen, ["salut"])
+        self.assertEqual(sent, ["răspuns"])
+
+    async def test_bot_mention_is_allowed(self) -> None:
+        sent, seen = await self._run("<@999> salut", mentions(users=[self.BOT_ID]))
+        self.assertEqual(seen, ["<@999> salut"])
+        self.assertEqual(sent, ["răspuns"])
+
+    async def test_everyone_and_here_are_allowed(self) -> None:
+        for content in ("@everyone salut", "@here salut"):
+            sent, seen = await self._run(content, mentions(everyone=True))
+            self.assertEqual(seen, [content])
+            self.assertEqual(sent, ["răspuns"])
+            self.cooldown = Cooldown(2.0)
+            self.handler.cooldown = self.cooldown
+
+    async def test_other_user_mention_is_ignored(self) -> None:
+        sent, seen = await self._run("<@777> salut", mentions(users=[777]))
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+        # Cooldown-ul nu a fost consumat: un mesaj permis imediat după trece.
+        sent2, seen2 = await self._run("salut", mentions())
+        self.assertEqual(seen2, ["salut"])
+        self.assertEqual(sent2, ["răspuns"])
+
+    async def test_other_user_mention_wins_over_bot_and_everyone(self) -> None:
+        for content, data in (
+            ("<@999> <@777> salut", mentions(users=[self.BOT_ID, 777], everyone=True)),
+            ("@everyone <@777> salut", mentions(users=[777], everyone=True)),
+        ):
+            sent, seen = await self._run(content, data)
+            self.assertEqual(sent, [])
+            self.assertEqual(seen, [])
+
+    async def test_role_mention_is_ignored(self) -> None:
+        role_id = 1585298852540325920
+        sent, seen = await self._run(
+            f"Hey <@&{role_id}> cum rezolvăm X?", mentions(roles=[role_id])
+        )
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+
+    async def test_role_mention_wins_over_bot(self) -> None:
+        sent, seen = await self._run(
+            "<@999> <@&1585298852540325920> salut",
+            mentions(users=[self.BOT_ID], roles=[1585298852540325920]),
+        )
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+
+    async def test_command_with_other_mention_is_ignored(self) -> None:
+        called = False
+
+        async def cmd_handler(content: str) -> str:
+            nonlocal called
+            called = True
+            return "!help"
+
+        self.registry.register(Command(name="help", handler=cmd_handler, description="help"))
+        sent, seen = await self._run("<@777> !help", mentions(users=[777]))
+        self.assertFalse(called)
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+
+    def test_pure_helper_handles_missing_mentions(self) -> None:
+        self.assertTrue(is_addressed_to_bot(SimpleNamespace(), bot_id=self.BOT_ID))
+        self.assertFalse(
+            is_addressed_to_bot(
+                make_message("x", mentions=mentions(roles=[42])), bot_id=self.BOT_ID
+            )
+        )
 
 
 if __name__ == "__main__":

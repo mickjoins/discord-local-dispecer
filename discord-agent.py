@@ -30,7 +30,7 @@ from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.base import ProviderResponse
 from providers.fallback import generate as groq_generate, close_clients
-from security.allowlist import Allowlist, is_message_allowed, load_allowlist
+from security.allowlist import Allowlist, is_addressed_to_bot, is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
     configure_safe_logging,
@@ -98,6 +98,7 @@ class AgentHandler:
         secrets: SecretRegistry,
         logger: logging.Logger,
         provider_call: Callable[[str], Awaitable[ProviderResponse]] = groq_generate,
+        bot_id: int | None = None,
     ) -> None:
         self.allowlist = allowlist
         self.limits = limits
@@ -106,6 +107,7 @@ class AgentHandler:
         self.secrets = secrets
         self.logger = logger
         self.provider_call = provider_call
+        self.bot_id = bot_id
 
     async def on_ready(self) -> None:
         self.logger.info("Agent pornit cu allowlist activ (canal + utilizator).")
@@ -125,6 +127,14 @@ class AgentHandler:
     async def on_message(self, message: discord.Message) -> None:
         # ── Guard unic la intrare: tot restul e ignorat silențios ──
         if not is_message_allowed(message, self.allowlist):
+            return
+
+        # ── #78: ignoră mesajele adresate explicit altui participant / rol ──
+        bot_id = self.bot_id
+        if bot_id is None:
+            me = getattr(getattr(message, "guild", None), "me", None)
+            bot_id = getattr(me, "id", None)
+        if not is_addressed_to_bot(message, bot_id=bot_id):
             return
 
         content = message.content or ""
@@ -197,7 +207,13 @@ def build_client(
         provider_call=provider_call,
     )
     client.event(handler.on_message)
-    client.event(handler.on_ready)
+
+    async def on_ready() -> None:
+        user = getattr(client, "user", None)
+        handler.bot_id = getattr(user, "id", None)
+        await handler.on_ready()
+
+    client.event(on_ready)
     return client
 
 
