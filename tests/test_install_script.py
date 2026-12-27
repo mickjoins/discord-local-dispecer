@@ -130,6 +130,10 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("uv run python -m unittest discover -s tests -p 'test_*.py'", content)
         self.assertIn("bash -n install.sh", content)
         self.assertIn("./install.sh --non-interactive", content)
+        # #88: smoke-ul verifică și bootstrap-ul OpenRouter.
+        for f in ("providers/openrouter.env", "providers/openrouter.env.example",
+                  "deploy/discord-local-dispecer.service.example"):
+            self.assertIn(f, content)
 
 
 if __name__ == "__main__":
