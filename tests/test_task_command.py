@@ -1,4 +1,4 @@
-"""Teste pentru !task + tool-uri GitHub (#107), fără rețea și fără CLI-uri reale."""
+"""Teste pentru !task + tool-uri GitHub + fallback Kilo (#107, #108), fără rețea."""
 
 from __future__ import annotations
 
@@ -13,11 +13,15 @@ from commands.dispatch import split_for_discord
 from commands.registry import CommandRegistry
 from commands.task import (
     ROOT_DIR,
+    TASK_CHAIN,
     TASK_INSTRUCTIONS,
     build_task_prompt,
+    find_cli,
     find_opencode,
     register as register_task,
+    run_kilo,
     run_opencode,
+    run_task_chain,
     task_env,
 )
 from providers.base import ProviderResponse
@@ -280,7 +284,138 @@ class TaskCommandTests(unittest.IsolatedAsyncioTestCase):
         cmd = registry.get("task")
         assert cmd is not None
         self.assertIn("OpenCode", cmd.description)
+        self.assertIn("Kilo", cmd.description)
         self.assertIn("!task —", "\n".join(registry.list_descriptions()))
+
+
+class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
+    """#108: OpenCode → Kilo la limită zilnică, aceleași tool-uri GitHub."""
+
+    def setUp(self) -> None:
+        self.stream = io.StringIO()
+        self.logger = logging.getLogger("test_task_fallback")
+        self.logger.setLevel(logging.DEBUG)
+        self.logger.propagate = False
+        self.logger.handlers.clear()
+        self.logger.addHandler(logging.StreamHandler(self.stream))
+        self.cooldown = Cooldown(2.0)
+        self.limits = ResourceLimits()
+        self.secrets = SecretRegistry([FAKE_KEY])
+
+    def tearDown(self) -> None:
+        self.logger.handlers.clear()
+
+    def test_chain_order_and_cli_detection(self) -> None:
+        self.assertEqual(TASK_CHAIN, ("opencode", "kilo"))
+        found = find_cli("opencode")
+        if found is not None:
+            self.assertIn("opencode", str(found))
+        found = find_cli("kilo")
+        if found is not None:
+            self.assertIn("kilo", str(found))
+
+    async def test_falls_back_to_kilo_on_opencode_daily_limit(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        limited = ProviderResponse(ok=False, error="rate-limit", status_code=429)
+        ok_kilo = ProviderResponse(ok=True, text="kilo OK", provider="kilo")
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=limited)) as oc, \
+             patch.object(task_module, "run_kilo", AsyncMock(return_value=ok_kilo)) as ki:
+            result = await run_task_chain("prompt", secrets=self.secrets, logger=self.logger)
+
+        oc.assert_awaited_once_with(
+            "prompt", timeout=task_module.TASK_TIMEOUT_SECONDS,
+            cwd=ROOT_DIR, env=None, secrets=self.secrets,
+        )
+        ki.assert_awaited_once()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "kilo")
+        self.assertEqual(result.text, "kilo OK")
+
+    async def test_no_fallback_when_opencode_succeeds_or_fails_non_rate_limit(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        success = ProviderResponse(ok=True, text="gata", provider="opencode")
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=success)), \
+             patch.object(task_module, "run_kilo", AsyncMock()) as ki:
+            result = await run_task_chain("prompt", secrets=self.secrets)
+            self.assertTrue(result.ok)
+            ki.assert_not_awaited()
+
+        broken = ProviderResponse(ok=False, error="eroare de compilare")
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=broken)), \
+             patch.object(task_module, "run_kilo", AsyncMock()) as ki:
+            result = await run_task_chain("prompt", secrets=self.secrets)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.error, "eroare de compilare")
+            ki.assert_not_awaited()
+
+    async def test_missing_opencode_falls_through_to_kilo(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        missing = ProviderResponse(ok=False, error="opencode nu este instalat")
+        ok_kilo = ProviderResponse(ok=True, text="kilo", provider="kilo")
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=missing)), \
+             patch.object(task_module, "run_kilo", AsyncMock(return_value=ok_kilo)):
+            result = await run_task_chain("prompt", secrets=self.secrets, logger=self.logger)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "kilo")
+
+    async def test_both_limited_returns_safe_rate_limit_via_command(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        import commands.task as task_module
+
+        limited = ProviderResponse(ok=False, error="rate-limit", status_code=429)
+        registry = CommandRegistry()
+        register_task(
+            registry,
+            provider_call=run_task_chain,
+            cooldown=self.cooldown,
+            limits=self.limits,
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+        cmd = registry.get("task")
+        assert cmd is not None
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=limited)) as oc, \
+             patch.object(task_module, "run_kilo", AsyncMock(return_value=limited)) as ki:
+            reply = await cmd.handler("!task ceva")
+        self.assertEqual(reply, RATE_LIMIT_MESSAGE)
+        oc.assert_awaited_once()
+        ki.assert_awaited_once()
+
+    async def test_run_kilo_invokes_kilo_run_auto_and_redacts(self) -> None:
+        from unittest.mock import patch
+
+        class FakeProc:
+            returncode = 0
+
+            async def communicate(self):
+                return f"kilo gata {FAKE_KEY}".encode(), b""
+
+        import commands.task as task_module
+
+        argv_seen: list[tuple] = []
+        async def fake_exec(*args, **kwargs):
+            argv_seen.append(args)
+            return FakeProc()
+
+        with patch.object(task_module, "find_kilo", return_value="/home/sebi/.kilo/bin/kilo"), \
+             patch.object(task_module.asyncio, "create_subprocess_exec", side_effect=fake_exec):
+            result = await run_kilo("prompt", secrets=self.secrets)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "kilo")
+        self.assertIn(REDACTED, result.text)
+        self.assertNotIn(FAKE_KEY, result.text)
+        self.assertEqual(argv_seen[0][1:3], ("run", "--auto"))
+        self.assertEqual(argv_seen[0][3], "prompt")
 
 
 if __name__ == "__main__":
