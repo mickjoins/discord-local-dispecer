@@ -139,6 +139,23 @@ class ConfigSingleSourceTests(unittest.TestCase):
     def test_installer_declares_shared_config_file(self) -> None:
         self.assertIn("security/config.py", INSTALL_SH.read_text(encoding="utf-8"))
 
+    def test_global_limits_come_from_groq_env_not_openrouter_env(self) -> None:
+        # #85: sursa globală pentru dispatch_message / !check e providers/groq.env;
+        # openrouter.env își limitează separat propriul request HTTP.
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = _write_envs(Path(tmp), cooldown="2", max_input="4000", timeout="10")
+            paths[3].write_text(
+                "OPENROUTER_API_KEY=sk-or-v1-FAKEKEY123456789012345678901234567890\n"
+                "MAX_INPUT_CHARS=1000\nTIMEOUT_SECONDS=5\n",
+                encoding="utf-8",
+            )
+            limits = ResourceLimits.from_env(paths[0], paths[1])
+            self.assertEqual(limits.max_input_chars, 4000)
+            self.assertEqual(limits.timeout_seconds, 10.0)
+            commands_doc = (ROOT_DIR / "commands" / "README.md").read_text(encoding="utf-8")
+            self.assertIn("`providers/groq.env` (global", commands_doc)
+            self.assertIn("`providers/openrouter.env` limitează separat", commands_doc)
+
 
 if __name__ == "__main__":
     unittest.main()
