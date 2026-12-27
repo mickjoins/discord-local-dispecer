@@ -68,6 +68,13 @@ class ReadmeDriftTests(unittest.TestCase):
         ):
             self.assertIn(key, README)
 
+    def test_project_metadata_matches_release(self) -> None:
+        # #87: pyproject.toml nu trebuie să rămână la versiunea / descrierea veche.
+        pyproject = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.0.3"', pyproject)
+        self.assertIn("OpenRouter", pyproject)
+        self.assertNotIn("Groq-only", pyproject)
+
     def test_systemd_uninstall_troubleshooting_and_release_checklist(self) -> None:
         for snippet in (
             "sudo systemctl status discord-local-dispecer",
