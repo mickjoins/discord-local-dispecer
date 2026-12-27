@@ -71,11 +71,11 @@ class InstallScriptTests(unittest.TestCase):
         self.assertNotIn('if [ "$target" = "latest" ]; then\n        echo "🔄 Rulare automată', content)
 
     def test_version_switch_accepts_any_semver_tag(self) -> None:
-        # #84: după publicarea tag-ului v0.0.3, --version=v0.0.3 trebuie acceptat.
+        # #84 + #99: acceptă atât vX.Y.Z (ex. v0.0.3), cât și vX.Y (ex. v0.1).
         content = INSTALL_SH.read_text(encoding="utf-8")
-        self.assertIn('elif [[ "$target" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then', content)
-        self.assertIn('<vX.Y.Z|latest>', content)
-        self.assertIn("--version=v0.0.3", (ROOT_DIR / "README.md").read_text(encoding="utf-8"))
+        self.assertIn('elif [[ "$target" =~ ^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$ ]]; then', content)
+        self.assertIn('<vX.Y[.Z]|latest>', content)
+        self.assertIn("--version=v0.1", (ROOT_DIR / "README.md").read_text(encoding="utf-8"))
 
     def test_unittest_output_hides_expected_logger_noise(self) -> None:
         content = INSTALL_SH.read_text(encoding="utf-8")

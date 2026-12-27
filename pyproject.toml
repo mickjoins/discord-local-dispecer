@@ -1,6 +1,6 @@
 [project]
 name = "discord-bridge"
-version = "0.0.3"
+version = "0.1"
 description = "Discord Bridge — agent AI local pentru Raspberry Pi (OpenRouter + GroqCloud)"
 requires-python = ">=3.11"
 dependencies = [
