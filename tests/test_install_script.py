@@ -141,6 +141,26 @@ class InstallScriptTests(unittest.TestCase):
         content = INSTALL_SH.read_text(encoding="utf-8")
         self.assertIn('&& sudo systemctl restart "$SERVICE_NAME"; then', content)
 
+    def test_agy_is_detected_and_auto_installed_locally(self) -> None:
+        # #109: agy (Antigravity CLI) e verificat și instalat local dacă lipsește,
+        # fără sudo și fără automatizarea login-ului; --non-interactive rămâne determinist.
+        installer = INSTALL_SH.read_text(encoding="utf-8")
+        fn = installer.split("ensure_agy() {", 1)[1].split("\n}\nensure_agy", 1)[0]
+        self.assertIn('AGY_INSTALL_URL="https://antigravity.google/cli/install.sh"', installer)
+        self.assertIn("command -v agy >/dev/null 2>&1", fn)
+        self.assertIn('export PATH="$HOME/.local/bin:$PATH"', fn)
+        self.assertIn('curl -fsSL "$AGY_INSTALL_URL"', fn)
+        self.assertIn('if ! agy_script="$(curl -fsSL "$AGY_INSTALL_URL"', fn)
+        self.assertIn('if [ "$NON_INTERACTIVE" -eq 1 ]; then', fn)
+        self.assertIn("agy login             → deschide browserul pentru login Google", installer)
+        self.assertIn("agy login --status", installer)
+        self.assertIn("gh auth login         → GitHub device flow", installer)
+        self.assertIn("într-un terminal nou, separat", installer)
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("https://antigravity.google/cli/install.sh", readme)
+        self.assertIn("agy login --no-browser", readme)
+        self.assertIn("`agy`", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
