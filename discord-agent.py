@@ -31,6 +31,8 @@ from commands.registry import Command, CommandRegistry
 from commands.task import register as register_task
 from providers.base import ProviderResponse
 from providers.fallback import generate as fallback_generate, close_clients
+from providers.groq import generate as groq_generate
+from providers.openrouter import generate as openrouter_generate
 from security.allowlist import Allowlist, is_addressed_to_bot, is_message_allowed, load_allowlist
 from security.redaction import (
     SecretRegistry,
@@ -71,7 +73,10 @@ def build_command_registry(
     register_help(registry, role_text, secrets=secrets)
     register_check(
         registry,
-        provider_call=provider_call,
+        provider_calls={
+            "openrouter": openrouter_generate,
+            "groq": groq_generate,
+        },
         cooldown=cooldown,
         cooldown_seconds=limits.cooldown_seconds,
         max_input_chars=limits.max_input_chars,
