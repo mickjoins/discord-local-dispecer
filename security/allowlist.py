@@ -84,3 +84,33 @@ def is_message_allowed(message: object, allowlist: Allowlist) -> bool:
     if not allowed:
         logger.debug("Mesaj ignorat de allowlist (fără conținut sau secrete în log).")
     return allowed
+
+
+def _mention_ids(items: object) -> set[int]:
+    """Extrage ID-urile din ``message.mentions.users`` / ``.roles`` (obiecte sau int)."""
+    ids: set[int] = set()
+    for item in items or ():
+        value = getattr(item, "id", item)
+        if isinstance(value, int) and not isinstance(value, bool):
+            ids.add(value)
+        elif _is_id(value):
+            ids.add(int(str(value).strip()))
+    return ids
+
+
+def is_addressed_to_bot(message: object, *, bot_id: int | None = None) -> bool:
+    """Filtrare mențiuni explicite (#78): ignoră mesajele adresate altcuiva.
+
+    Răspunde doar când nu există mențiuni, e menționat botul sau ``@everyone``/``@here``.
+    Orice mențiune de rol (``<@&ID>``) sau de alt utilizator (``<@OTHER_ID>``)
+    are prioritate și determină ignorarea mesajului, fără apel LLM/consum de cooldown.
+    """
+    mentions = getattr(message, "mentions", None)
+    if mentions is None:
+        return True  # compatibilitate cu mesajele fără metadata de mențiuni
+    if _mention_ids(getattr(mentions, "roles", ())):
+        return False
+    users = _mention_ids(getattr(mentions, "users", ()))
+    if bot_id is not None:
+        users.discard(bot_id)
+    return not users

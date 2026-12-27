@@ -132,7 +132,7 @@ Botul **nu primește niciun privilegiu la nivel de server**. Permisiunile i se a
 3. **Activează `Message Content Intent`** — în *Developer Portal → Bot → Privileged Gateway Intents*, setează **ON**. Fără el, botul nu citește mesajele, deci nici `!help`, `!check` sau răspunsurile nu funcționează.
 4. **ID-uri în `.env`** — cu *Settings → Advanced → Developer Mode ON*: click dreapta pe canal → *Copy Channel ID* (`DISCORD_CHANNEL_ID`), click dreapta pe propriul avatar → *Copy User ID* (`DISCORD_USER_ID`).
 
-Rezultat: codul aplică allowlist strict (`security/allowlist.py`) — răspunde doar la mesajele lui `DISCORD_USER_ID` din `DISCORD_CHANNEL_ID`; restul sunt ignorate silențios.
+Rezultat: codul aplică allowlist strict (`security/allowlist.py`) — răspunde doar la mesajele lui `DISCORD_USER_ID` din `DISCORD_CHANNEL_ID`; restul sunt ignorate silențios. Tot în `security/allowlist.py`, filtrul de mențiuni explicite ignoră mesajele adresate altui participant (`<@OTHER_ID>`) sau unui rol (`<@&ROLE_ID>`); răspunde doar când nu există mențiuni, când e menționat botul (`@test-env`) sau la `@everyone`/`@here`.
 
 ---
 
