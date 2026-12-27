@@ -71,7 +71,7 @@ class ReadmeDriftTests(unittest.TestCase):
     def test_project_metadata_matches_release(self) -> None:
         # #87: pyproject.toml nu trebuie să rămână la versiunea / descrierea veche.
         pyproject = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.0.3"', pyproject)
+        self.assertIn('version = "0.1"', pyproject)
         self.assertIn("OpenRouter", pyproject)
         self.assertNotIn("Groq-only", pyproject)
 
