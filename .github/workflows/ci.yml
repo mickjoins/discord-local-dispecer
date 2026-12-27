@@ -31,7 +31,9 @@ jobs:
           cp -a .git "$tmp/discord-bridge/"
           (cd "$tmp/discord-bridge" && ./install.sh --non-interactive)
           for f in .env .env.example providers/groq.env providers/groq.env.example \
-                   rol_agent.info tests/check_config.py deploy/discord-bridge.service; do
+                   providers/openrouter.env providers/openrouter.env.example \
+                   rol_agent.info tests/check_config.py deploy/discord-bridge.service \
+                   deploy/discord-local-dispecer.service.example; do
             test -f "$tmp/discord-bridge/$f"
           done
           # Fără secrete e așteptată configurație incompletă, nu o eroare a scriptului.
