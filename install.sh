@@ -418,6 +418,77 @@ ensure_agy() {
 }
 ensure_agy
 
+# 1c. Agenți de codare CLI (OpenCode + Kilo), binar standalone, fără Node.js (#104)
+OPENCODE_INSTALL_URL="https://opencode.ai/v2/install"
+KILO_INSTALL_URL="https://kilo.ai/cli/install"
+OPENCODE_CONFIG="$HOME/.config/opencode/opencode.jsonc"
+
+ensure_coding_cli() {
+    local name="$1" url="$2" bin="$3" bin_dir="$4" version="" script=""
+    if command -v "$bin" >/dev/null 2>&1 || [ -x "$bin_dir/$bin" ]; then
+        export PATH="$bin_dir:$PATH"
+        version="$("$bin" --version 2>/dev/null || true)"
+        version="${version%%$'\n'*}"
+        if [ -n "$version" ]; then
+            echo "✅ $bin este deja instalat ($version)."
+        else
+            echo "✅ $bin este deja instalat."
+        fi
+        return 0
+    fi
+    if [ "$NON_INTERACTIVE" -eq 1 ]; then
+        echo "⏭️  $bin lipsă; instalarea automată e sărită în modul --non-interactive."
+        echo "   Instalează manual: curl -fsSL $url | bash"
+        return 0
+    fi
+    if ! command -v tar >/dev/null 2>&1; then
+        echo "⚠️  'tar' lipsește; nu pot instala $name. Manual: curl -fsSL $url | bash" >&2
+        return 0
+    fi
+    echo "📦 Instalare $name ($url)..."
+    if ! script="$(curl -fsSL "$url" 2>&1 | redact_stream)"; then
+        echo "⚠️  Nu s-a putut descărca installerul $name; Discord Bridge continuă fără el." >&2
+        echo "   Manual: curl -fsSL $url | bash" >&2
+        unset script
+        return 0
+    fi
+    if printf '%s\n' "$script" | bash 2>&1 | redact_stream; then
+        export PATH="$bin_dir:$PATH"
+        if command -v "$bin" >/dev/null 2>&1; then
+            echo "✅ $bin instalat."
+        else
+            echo "⚠️  Instalatorul $name a terminat, dar '$bin' nu e în PATH." >&2
+        fi
+    else
+        echo "⚠️  Instalarea $name a eșuat; Discord Bridge continuă fără el." >&2
+        echo "   Manual: curl -fsSL $url | bash" >&2
+    fi
+    unset script
+}
+
+ensure_opencode() {
+    ensure_coding_cli "OpenCode CLI" "$OPENCODE_INSTALL_URL" opencode "$HOME/.opencode/bin"
+    if command -v opencode >/dev/null 2>&1 && { [ ! -f "$OPENCODE_CONFIG" ] || ! grep -q '"model"' "$OPENCODE_CONFIG"; }; then
+        umask 077
+        mkdir -p "$(dirname "$OPENCODE_CONFIG")"
+        cat > "$OPENCODE_CONFIG" << 'INNER'
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/big-pickle"
+}
+INNER
+        chmod 600 "$OPENCODE_CONFIG"
+        echo "✅ Model implicit OpenCode configurat: opencode/big-pickle."
+    fi
+}
+
+ensure_kilo() {
+    ensure_coding_cli "Kilo CLI" "$KILO_INSTALL_URL" kilo "$HOME/.kilo/bin"
+}
+
+ensure_opencode
+ensure_kilo
+
 # 2. Creare arhitectură de foldere
 echo "📂 Creare structură de directoare..."
 mkdir -p "$PROJECT_DIR"/{commands,providers,security,tests,deploy}

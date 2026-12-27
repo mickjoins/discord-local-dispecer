@@ -78,6 +78,17 @@ gh auth login         # GitHub device flow (browser), pentru operațiuni repo / 
 
 Pe SSH fără browser, folosește `agy login --no-browser` și introdu în terminal codul afișat în browser. `agy` e fallback-ul final al lanțului OpenCode → Kilo → agy (#106, #109); acești pași sunt afișați și la finalul `install.sh`.
 
+### 💻 Lucru cu agenți de codare CLI (OpenCode / Kilo)
+
+`install.sh` detectează **OpenCode CLI** (`opencode`) și **Kilo CLI** (`kilo`) la fiecare rulare și le păstrează intacte dacă există deja. Dacă lipsesc, le instalează automat **local** (fără `sudo`), pe varianta slim: binar nativ standalone, **fără Node.js / npm / bun / pnpm**, fără login sau chei API (doar `curl` + `tar`):
+
+- OpenCode: `curl -fsSL https://opencode.ai/v2/install | bash` → `~/.opencode/bin/opencode`
+- Kilo: `curl -fsSL https://kilo.ai/cli/install | bash` → `~/.kilo/bin/kilo`
+
+Ambele directoare sunt adăugate în PATH pentru sesiunea curentă (installerii oficiali configurează și profilul shell-ului). În `--non-interactive` instalarea automată e sărită (smoke-test determinist, fără rețea externă); o eșuare a descărcării sau a instalării nu blochează Discord Bridge, iar comanda manuală e afișată.
+
+Pentru OpenCode, installerul scrie `~/.config/opencode/opencode.jsonc` cu `"model": "opencode/big-pickle"` **doar dacă** fișierul lipsește sau nu are deja un `model` (configul existent nu e suprascris). Configul Kilo (`~/.config/kilo/kilo.jsonc`) nu e atins — Kilo vine cu modelul free implicit (`kilo-auto/free`). Verificare: `opencode --version`, `kilo --version`.
+
 ### Configurare manuală (dacă nu ai folosit promptul ghidat)
 
 Completează valorile în fișierele locale, folosind **exact** numele de variabile de mai jos:
