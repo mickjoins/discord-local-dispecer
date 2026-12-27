@@ -1,6 +1,6 @@
-"""Comanda `!task` (#107): rulează promptul de pe Discord prin OpenCode.
+"""Comanda `!task` (#107, #108): rulează promptul de pe Discord prin agenți CLI.
 
-Primul provider din lanțul de fallback OpenCode → Kilo → agy (#106).
+Lanț de fallback la limită zilnică: OpenCode → Kilo (→ agy în #106).
 Tool-urile GitHub sunt expuse în `tools/github.py` și apelate de agent prin
 `python tools/github.py ...` (gh/git cu argv validat, fără shell).
 """
@@ -37,17 +37,31 @@ TASK_INSTRUCTIONS = (
 )
 
 TaskProvider = Callable[[str], Awaitable[ProviderResponse]]
+TASK_CHAIN: tuple[str, ...] = ("opencode", "kilo")
 
 
-def find_opencode() -> str | None:
-    """Găsește binarul OpenCode în PATH sau în locația instalată de #104."""
-    candidates = ("opencode", str(Path.home() / ".opencode" / "bin" / "opencode"))
+def find_cli(provider: str) -> str | None:
+    """Găsește binarul în PATH sau în locațiile instalate local de #104."""
+    home = Path.home()
+    candidates = (
+        provider,
+        str(home / ".local" / "bin" / provider),
+        str(home / f".{provider}" / "bin" / provider),
+    )
     for candidate in candidates:
         if shutil.which(candidate) or (
             Path(candidate).is_file() and os.access(candidate, os.X_OK)
         ):
             return candidate
     return None
+
+
+def find_opencode() -> str | None:
+    return find_cli("opencode")
+
+
+def find_kilo() -> str | None:
+    return find_cli("kilo")
 
 
 def build_task_prompt(user_prompt: str, role_text: str = "", max_input_chars: int = 8000) -> str:
@@ -69,18 +83,20 @@ def task_env() -> dict[str, str]:
     return env
 
 
-async def run_opencode(
+async def run_agent(
     prompt: str,
     *,
+    provider: str,
     timeout: float = TASK_TIMEOUT_SECONDS,
     cwd: Path = ROOT_DIR,
     env: dict[str, str] | None = None,
     secrets: SecretRegistry | None = None,
 ) -> ProviderResponse:
-    """Invocă `opencode run --auto` fără shell, cu timeout și răspuns redactat."""
-    binary = find_opencode()
+    """Invocă `<provider> run --auto` fără shell, cu timeout și răspuns redactat."""
+    finder = find_opencode if provider == "opencode" else find_kilo
+    binary = finder()
     if not binary:
-        return ProviderResponse(ok=False, error="opencode nu este instalat")
+        return ProviderResponse(ok=False, error=f"{provider} nu este instalat")
     try:
         proc = await asyncio.create_subprocess_exec(
             binary, "run", "--auto", prompt,
@@ -103,8 +119,50 @@ async def run_opencode(
     return ProviderResponse(
         ok=True,
         text=text or "✅ Task finalizat (fără output).",
-        provider="opencode",
+        provider=provider,
     )
+
+
+async def run_opencode(prompt: str, **kwargs) -> ProviderResponse:
+    return await run_agent(prompt, provider="opencode", **kwargs)
+
+
+async def run_kilo(prompt: str, **kwargs) -> ProviderResponse:
+    return await run_agent(prompt, provider="kilo", **kwargs)
+
+
+async def run_task_chain(
+    prompt: str,
+    *,
+    chain: tuple[str, ...] = TASK_CHAIN,
+    timeout: float = TASK_TIMEOUT_SECONDS,
+    cwd: Path = ROOT_DIR,
+    env: dict[str, str] | None = None,
+    secrets: SecretRegistry | None = None,
+    logger: logging.Logger | None = None,
+) -> ProviderResponse:
+    """Rulează lanțul OpenCode → Kilo; face fallback doar la limită / CLI lipsă."""
+    runners = {"opencode": run_opencode, "kilo": run_kilo}
+    rate_limited = False
+    for provider in chain:
+        response = await runners[provider](
+            prompt, timeout=timeout, cwd=cwd, env=env, secrets=secrets
+        )
+        if response.ok:
+            return response
+        if response.status_code == 429:
+            rate_limited = True
+            if logger is not None:
+                logger.warning("Limită zilnică la %s; încerc următorul provider.", provider)
+            continue
+        if response.error and response.error.endswith("nu este instalat"):
+            if logger is not None:
+                logger.warning("CLI %s lipsește; încerc următorul provider.", provider)
+            continue
+        return response
+    if rate_limited:
+        return ProviderResponse(ok=False, error="rate-limit", status_code=429)
+    return ProviderResponse(ok=False, error=friendly_error_message())
 
 
 def register(
@@ -118,7 +176,10 @@ def register(
     logger: logging.Logger,
     dispatch: Callable = dispatch_message,
 ) -> None:
-    call = provider_call or run_opencode
+    async def default_chain(prompt: str) -> ProviderResponse:
+        return await run_task_chain(prompt, secrets=secrets, logger=logger)
+
+    call = provider_call or default_chain
 
     async def handler(content: str) -> str:
         parts = content.split(None, 1)
@@ -146,6 +207,6 @@ def register(
         Command(
             name="task",
             handler=handler,
-            description="rulează o cerere prin OpenCode + tool-uri GitHub (tools/github.py)",
+            description="rulează o cerere prin OpenCode → Kilo + tool-uri GitHub (tools/github.py)",
         )
     )
