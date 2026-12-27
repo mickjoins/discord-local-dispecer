@@ -10,6 +10,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `registry.py` | `Command` (nume, handler async, descriere) și `CommandRegistry` (`register`, `get`, `list_names`, `list_descriptions`). Comenzile sunt identify după prefixul `!`. |
 | `help.py` | `register_help()`: comanda `!help` — listează comenzile active și rolul agentului din `rol_agent.info`, cu redactarea secretelor. |
 | `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq (trimite `ping`, afișează `✅ Conexiune LLM: OK (provider)`, latență, model activ, gărzi active și răspuns de test). Rulează **prin `dispatch_message`** cu `provider_call` injectat (#37), fără gărzi duplică. |
+| `task.py` | `register_task()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto` (primul provider din lanțul #106), cu rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py`. Trecând prin `dispatch_message`, primește aceleași gărzi; la limită zilnică întoarce `429` pentru fallback-ul #108. `provider_call` e injectabil, deci testabil fără subprocess real (#107). |
 | `__init__.py` | Marchează pachetul Python. |
 
 ## La ce e bun
@@ -39,6 +40,7 @@ Defaulturile și limitele sunt definite într-un singur loc: `security/config.py
 # discord-agent.py → build_command_registry()
 register_help(registry, role_text, secrets=secrets)
 register_check(registry, provider_call=fallback_generate, cooldown=cooldown, ...)
+register_task(registry, role_text=role_text, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
 # aici se adaugă și comanda nouă: register_my_command(registry, ...)
 ```
 
