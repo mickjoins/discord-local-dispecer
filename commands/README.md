@@ -9,7 +9,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `dispatch.py` | `dispatch_message()`: aplică cooldown-ul, trunchierea la `MAX_INPUT_CHARS`, apelează providerul injectat, redactează răspunsul, îl împarte în bucăți sigure pentru Discord (`split_for_discord`, max 1900 caractere / 3 chunk-uri) și traduce erorile în mesaje sigure (`SAFE_ERROR_MESSAGES`). La HTTP 429 returnează `cooldown_extend` din `retry-after`. |
 | `registry.py` | `Command` (nume, handler async, descriere) și `CommandRegistry` (`register`, `get`, `list_names`, `list_descriptions`). Comenzile sunt identify după prefixul `!`. |
 | `help.py` | `register_help()`: comanda `!help` — listează comenzile active și rolul agentului din `rol_agent.info`, cu redactarea secretelor. |
-| `check.py` | `register_check()`: comanda `!check` — health-check real către Groq (trimite `ping`, afișează `✅ Conexiune Groq: OK`, latență, model, gărzi active și răspuns de test). |
+| `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq (trimite `ping`, afișează `✅ Conexiune LLM: OK (provider)`, latență, model activ, gărzi active și răspuns de test). |
 | `__init__.py` | Marchează pachetul Python. |
 
 > Notă: `!check` duplică încă o parte din gărzile din `dispatch_message` (cooldown/trunchiere/redacție) — refactorizarea prin `dispatch_message` e urmărită în issue-ul #37 (v0.0.3).
@@ -25,9 +25,10 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | Setare | Fișier | Cum afectează |
 | --- | --- | --- |
 | `COOLDOWN_SECONDS` | `.env` | Interval minim între mesaje (`Cooldown`); `dispatch_message` și `!check` ignoră mesajele din fereastră. |
-| `MAX_INPUT_CHARS` | `providers/groq.env` | Trunchierea inputului înainte de provider, cu avertisment pe Discord. |
-| `TIMEOUT_SECONDS` | `providers/groq.env` | Timeout ferm al apelului HTTP; la expirare se trimite mesaj controlat. |
-| `GROQ_API_KEY`, `GROQ_MODEL` | `providers/groq.env` | Folosite de `!check` pentru health-check-ul real. |
+| `MAX_INPUT_CHARS` | `providers/openrouter.env` / `providers/groq.env` | Trunchierea inputului înainte de provider, cu avertisment pe Discord. |
+| `TIMEOUT_SECONDS` | `providers/openrouter.env` / `providers/groq.env` | Timeout ferm al apelului HTTP; la expirare se trimite mesaj controlat. |
+| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | `providers/openrouter.env` | Primul provider încercat de `!check` și de mesaje; la eroare se face fallback la Groq. |
+| `GROQ_API_KEY`, `GROQ_MODEL` | `providers/groq.env` | Provider de fallback; `!check` îl folosește dacă OpenRouter nu răspunde. |
 | `DISCORD_CHANNEL_ID`, `DISCORD_USER_ID` | `.env` | Allowlist-ul din `security/allowlist.py` filtrează mesajele **înainte** să ajungă la comenzi. |
 
 Defaulturile și limitele sunt definite într-un singur loc: `security/config.py` (shared cu `tests/check_config.py`).
@@ -71,4 +72,3 @@ Scoate (sau comentează) linia de `register_*` din `build_command_registry()` î
 
 - Trecererea `!check` prin `dispatch_message` (#37) elimină duplicarea gărzilor.
 - Paginarea și reziliența răspunsurilor de comenzi sunt urmărite în #35.
-EOF
