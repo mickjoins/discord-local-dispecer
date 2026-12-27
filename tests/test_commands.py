@@ -12,7 +12,7 @@ from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
 from security.redaction import REDACTED, SecretRegistry
-from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown, friendly_error_message
+from security.resource_guards import Cooldown
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -73,7 +73,7 @@ class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
-    """!check e testat cu provider injectat, fără patch pe modul (#37)."""
+    """!check e testat cu provideri înjetați, fără patch pe modul (#37, #97)."""
 
     def setUp(self) -> None:
         self.registry = CommandRegistry()
@@ -89,10 +89,10 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self) -> None:
         self.logger.handlers.clear()
 
-    def _register(self, provider_call) -> None:
+    def _register(self, provider_calls) -> None:
         register_check(
             self.registry,
-            provider_call=provider_call,
+            provider_calls=provider_calls,
             cooldown=self.cooldown,
             cooldown_seconds=2.0,
             max_input_chars=8000,
@@ -102,110 +102,136 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_check_returns_health_text_on_success(self) -> None:
-        fake_response = ProviderResponse(
+        openrouter_response = ProviderResponse(
             ok=True, text="pong", provider="openrouter", model="openrouter/free"
+        )
+        groq_response = ProviderResponse(
+            ok=True, text="pong", provider="groq", model="openai/gpt-oss-120b"
         )
         prompts: list[str] = []
 
-        async def fake_generate(prompt: str) -> ProviderResponse:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
             prompts.append(prompt)
-            return fake_response
+            return openrouter_response
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            prompts.append(prompt)
+            return groq_response
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         self.assertIsNotNone(cmd)
         reply = await cmd.handler("!check")
-        self.assertEqual(prompts, ["ping"])
-        self.assertIn("✅ Conexiune LLM: OK (openrouter)", reply)
-        self.assertIn("⏱️ Latență:", reply)
-        self.assertIn("🤖 Model: openrouter/free", reply)
+        self.assertEqual(prompts, ["ping", "ping"])
+        self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", reply)
+        self.assertIn("✅ OpenRouter: OK (", reply)
+        self.assertIn("✅ Groq: OK (", reply)
+        self.assertIn("openrouter/free", reply)
         self.assertIn("🛡️ Securitate:", reply)
         self.assertIn("• Cooldown: 2.0s", reply)
         self.assertIn("• Input max: 8000 caractere", reply)
-        self.assertIn("• Timeout: 25.0s", reply)
+        self.assertIn("⏱️ Timeout: 25.0s", reply)
         self.assertIn("💬 Răspuns de test:", reply)
         self.assertIn("pong", reply)
 
-    async def test_check_returns_error_on_failure(self) -> None:
-        fake_response = ProviderResponse(
-            ok=False,
-            text="",
-            error=friendly_error_message(),
+    async def test_check_reports_one_provider_failed(self) -> None:
+        openrouter_response = ProviderResponse(
+            ok=True, text="pong", provider="openrouter", model="openrouter/free"
         )
 
-        async def fake_generate(prompt: str) -> ProviderResponse:
-            return fake_response
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return openrouter_response
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(
+                ok=False, error="timeout", provider="groq", model="openai/gpt-oss-120b"
+            )
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         self.assertIsNotNone(cmd)
         reply = await cmd.handler("!check")
-        self.assertEqual(reply, friendly_error_message())
+        self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", reply)
+        self.assertIn("✅ OpenRouter: OK (", reply)
+        self.assertIn("❌ Groq: eșec (", reply)
+
+    async def test_check_reports_all_providers_failed(self) -> None:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=False, error="down", provider="openrouter")
+
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=False, error="down", provider="groq")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!check")
+        self.assertIn("❌ OpenRouter: eșec (", reply)
+        self.assertIn("❌ Groq: eșec (", reply)
+        self.assertIn("💬 Răspuns de test:", reply)
 
     async def test_check_cooldown_blocks_second_call(self) -> None:
         calls = 0
 
-        async def fake_generate(prompt: str) -> ProviderResponse:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
             nonlocal calls
             calls += 1
             return ProviderResponse(ok=True, text="pong")
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            nonlocal calls
+            calls += 1
+            return ProviderResponse(ok=True, text="pong")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         first = await cmd.handler("!check")
         second = await cmd.handler("!check")
         self.assertNotEqual(first, "")
         self.assertEqual(second, "")
-        self.assertEqual(calls, 1)
+        self.assertEqual(calls, 2)
 
     async def test_check_redacts_secret_in_response(self) -> None:
-        async def fake_generate(prompt: str) -> ProviderResponse:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
             return ProviderResponse(ok=True, text=f"pong cu cheie {FAKE_KEY}")
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         reply = await cmd.handler("!check")
         self.assertNotIn(FAKE_KEY, reply)
         self.assertIn(REDACTED, reply)
 
-    async def test_check_429_extends_cooldown(self) -> None:
-        async def fake_generate(prompt: str) -> ProviderResponse:
-            return ProviderResponse(
-                ok=False,
-                error=RATE_LIMIT_MESSAGE,
-                status_code=429,
-                retry_after=7.0,
-            )
-
-        self._register(fake_generate)
-        cmd = self.registry.get("check")
-        reply = await cmd.handler("!check")
-        self.assertEqual(reply, RATE_LIMIT_MESSAGE)
-        self.assertFalse(self.cooldown.allow())
-
-    async def test_check_provider_exception_returns_friendly_message(self) -> None:
-        async def fake_generate(prompt: str) -> ProviderResponse:
+    async def test_check_provider_exception_returns_report(self) -> None:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
             raise RuntimeError(f"eroare cu cheie {FAKE_KEY}")
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         reply = await cmd.handler("!check")
-        self.assertEqual(reply, friendly_error_message())
+        self.assertIn("❌ OpenRouter: eșec (", reply)
+        self.assertIn("✅ Groq: OK (", reply)
         self.assertNotIn(FAKE_KEY, self.stream.getvalue())
 
     async def test_check_long_reply_is_paginated_as_whole(self) -> None:
-        async def fake_generate(prompt: str) -> ProviderResponse:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
             return ProviderResponse(ok=True, text="x" * 5000)
 
-        self._register(fake_generate)
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="y" * 5000)
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
         cmd = self.registry.get("check")
         reply = await cmd.handler("!check")
-        # Rezultatul e deja împărțit în chunk-uri sigure de dispatch_message;
-        # header-ul + corpul nu depășesc limita nici după îmbinare/re-paginare.
         self.assertEqual(len(split_for_discord(reply)), 3)
         for chunk in split_for_discord(reply):
             self.assertLessEqual(len(chunk), DISCORD_MAX_CHARS)
-        self.assertIn("✅ Conexiune LLM: OK", reply)
+        self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", reply)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,8 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("| `!help` |", README)
         self.assertIn("| `!check` |", README)
         self.assertIn(help_cmd.HELP_TITLE, README)
-        self.assertIn("✅ Conexiune LLM: OK (<provider>)", README)
+        self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", README)
+        self.assertIn("✅ OpenRouter: OK (...)", README)
         self.assertIn(help_cmd.ROLE_TITLE, README)
         self.assertIn(f"max. 3 bucăți de ≤ {dispatch.DISCORD_MAX_CHARS} caractere", README)
 
