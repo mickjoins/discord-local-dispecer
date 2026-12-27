@@ -1,17 +1,18 @@
-"""Teste pentru comenzile agentului (#5): !help, !check, registry. Fără rețea."""
+"""Teste pentru comenzile agentului (#5, #37): !help, !check, registry. Fără rețea."""
 
 from __future__ import annotations
 
 import io
 import logging
 import unittest
-from unittest.mock import patch
 
 from commands.check import register as register_check
+from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
 from security.redaction import REDACTED, SecretRegistry
+from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown, friendly_error_message
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -72,6 +73,8 @@ class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
+    """!check e testat cu provider injectat, fără patch pe modul (#37)."""
+
     def setUp(self) -> None:
         self.registry = CommandRegistry()
         self.stream = io.StringIO()
@@ -80,121 +83,129 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.logger.propagate = False
         self.logger.handlers.clear()
         self.logger.addHandler(logging.StreamHandler(self.stream))
-        from security.resource_guards import Cooldown
-        from security.redaction import SecretRegistry
         self.cooldown = Cooldown(2.0)
         self.secrets = SecretRegistry([FAKE_KEY, FAKE_TOKEN])
 
     def tearDown(self) -> None:
         self.logger.handlers.clear()
 
+    def _register(self, provider_call) -> None:
+        register_check(
+            self.registry,
+            provider_call=provider_call,
+            cooldown=self.cooldown,
+            cooldown_seconds=2.0,
+            max_input_chars=8000,
+            timeout_seconds=25.0,
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+
     async def test_check_returns_health_text_on_success(self) -> None:
         fake_response = ProviderResponse(
             ok=True, text="pong", provider="openrouter", model="openrouter/free"
         )
+        prompts: list[str] = []
 
-        async def fake_generate(
-            prompt: str, system_prompt: str | None = None
-        ) -> ProviderResponse:
+        async def fake_generate(prompt: str) -> ProviderResponse:
+            prompts.append(prompt)
             return fake_response
 
-        with patch("commands.check.groq_generate", fake_generate):
-            register_check(
-                self.registry,
-                cooldown=self.cooldown,
-                cooldown_seconds=2.0,
-                max_input_chars=8000,
-                timeout_seconds=25.0,
-                secrets=self.secrets,
-                logger=self.logger,
-            )
-            cmd = self.registry.get("check")
-            self.assertIsNotNone(cmd)
-            reply = await cmd.handler("!check")
-            self.assertIn("✅ Conexiune LLM: OK (openrouter)", reply)
-            self.assertIn("⏱️ Latență:", reply)
-            self.assertIn("🤖 Model: openrouter/free", reply)
-            self.assertIn("🛡️ Securitate:", reply)
-            self.assertIn("• Cooldown: 2.0s", reply)
-            self.assertIn("• Input max: 8000 caractere", reply)
-            self.assertIn("• Timeout: 25.0s", reply)
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!check")
+        self.assertEqual(prompts, ["ping"])
+        self.assertIn("✅ Conexiune LLM: OK (openrouter)", reply)
+        self.assertIn("⏱️ Latență:", reply)
+        self.assertIn("🤖 Model: openrouter/free", reply)
+        self.assertIn("🛡️ Securitate:", reply)
+        self.assertIn("• Cooldown: 2.0s", reply)
+        self.assertIn("• Input max: 8000 caractere", reply)
+        self.assertIn("• Timeout: 25.0s", reply)
+        self.assertIn("💬 Răspuns de test:", reply)
+        self.assertIn("pong", reply)
 
     async def test_check_returns_error_on_failure(self) -> None:
         fake_response = ProviderResponse(
             ok=False,
             text="",
-            error="⚠️ A apărut o eroare temporară. Încearcă din nou mai târziu.",
+            error=friendly_error_message(),
         )
 
-        async def fake_generate(
-            prompt: str, system_prompt: str | None = None
-        ) -> ProviderResponse:
+        async def fake_generate(prompt: str) -> ProviderResponse:
             return fake_response
 
-        with patch("commands.check.groq_generate", fake_generate):
-            register_check(
-                self.registry,
-                cooldown=self.cooldown,
-                cooldown_seconds=2.0,
-                max_input_chars=8000,
-                timeout_seconds=25.0,
-                secrets=self.secrets,
-                logger=self.logger,
-            )
-            cmd = self.registry.get("check")
-            self.assertIsNotNone(cmd)
-            reply = await cmd.handler("!check")
-            self.assertEqual(reply, "⚠️ A apărut o eroare temporară. Încearcă din nou mai târziu.")
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!check")
+        self.assertEqual(reply, friendly_error_message())
 
     async def test_check_cooldown_blocks_second_call(self) -> None:
         calls = 0
 
-        async def fake_generate(
-            prompt: str, system_prompt: str | None = None
-        ) -> ProviderResponse:
+        async def fake_generate(prompt: str) -> ProviderResponse:
             nonlocal calls
             calls += 1
             return ProviderResponse(ok=True, text="pong")
 
-        with patch("commands.check.groq_generate", fake_generate):
-            register_check(
-                self.registry,
-                cooldown=self.cooldown,
-                cooldown_seconds=2.0,
-                max_input_chars=8000,
-                timeout_seconds=25.0,
-                secrets=self.secrets,
-                logger=self.logger,
-            )
-            cmd = self.registry.get("check")
-            first = await cmd.handler("!check")
-            second = await cmd.handler("!check")
-            self.assertNotEqual(first, "")
-            self.assertEqual(second, "")
-            self.assertEqual(calls, 1)
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        first = await cmd.handler("!check")
+        second = await cmd.handler("!check")
+        self.assertNotEqual(first, "")
+        self.assertEqual(second, "")
+        self.assertEqual(calls, 1)
 
     async def test_check_redacts_secret_in_response(self) -> None:
-        fake_response = ProviderResponse(ok=True, text=f"pong cu cheie {FAKE_KEY}")
+        async def fake_generate(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text=f"pong cu cheie {FAKE_KEY}")
 
-        async def fake_generate(
-            prompt: str, system_prompt: str | None = None
-        ) -> ProviderResponse:
-            return fake_response
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        reply = await cmd.handler("!check")
+        self.assertNotIn(FAKE_KEY, reply)
+        self.assertIn(REDACTED, reply)
 
-        with patch("commands.check.groq_generate", fake_generate):
-            register_check(
-                self.registry,
-                cooldown=self.cooldown,
-                cooldown_seconds=2.0,
-                max_input_chars=8000,
-                timeout_seconds=25.0,
-                secrets=self.secrets,
-                logger=self.logger,
+    async def test_check_429_extends_cooldown(self) -> None:
+        async def fake_generate(prompt: str) -> ProviderResponse:
+            return ProviderResponse(
+                ok=False,
+                error=RATE_LIMIT_MESSAGE,
+                status_code=429,
+                retry_after=7.0,
             )
-            cmd = self.registry.get("check")
-            reply = await cmd.handler("!check")
-            self.assertNotIn(FAKE_KEY, reply)
-            self.assertIn("***[BLOCKED_CREDENTIAL]***", reply)
+
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        reply = await cmd.handler("!check")
+        self.assertEqual(reply, RATE_LIMIT_MESSAGE)
+        self.assertFalse(self.cooldown.allow())
+
+    async def test_check_provider_exception_returns_friendly_message(self) -> None:
+        async def fake_generate(prompt: str) -> ProviderResponse:
+            raise RuntimeError(f"eroare cu cheie {FAKE_KEY}")
+
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        reply = await cmd.handler("!check")
+        self.assertEqual(reply, friendly_error_message())
+        self.assertNotIn(FAKE_KEY, self.stream.getvalue())
+
+    async def test_check_long_reply_is_paginated_as_whole(self) -> None:
+        async def fake_generate(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="x" * 5000)
+
+        self._register(fake_generate)
+        cmd = self.registry.get("check")
+        reply = await cmd.handler("!check")
+        # Rezultatul e deja împărțit în chunk-uri sigure de dispatch_message;
+        # header-ul + corpul nu depășesc limita nici după îmbinare/re-paginare.
+        self.assertEqual(len(split_for_discord(reply)), 3)
+        for chunk in split_for_discord(reply):
+            self.assertLessEqual(len(chunk), DISCORD_MAX_CHARS)
+        self.assertIn("✅ Conexiune LLM: OK", reply)
 
 
 if __name__ == "__main__":

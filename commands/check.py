@@ -1,88 +1,91 @@
-"""Comandă `!check` pentru Discord Bridge.
+"""Comandă `!check` (#37): health-check prin `dispatch_message`.
 
-Health-check real prin lanțul de provideri (OpenRouter → Groq), cu latență,
-model/provider activ și confirmarea regulilor de securitate active.
-
-Trece prin aceleași gărzi cooldown / trunchiere / redacție ca fluxul normal.
+Nu duplică gărzile: cooldown, trunchiere, redactare, paginare, erori sigure și
+extinderea cooldown-ului pe 429 sunt gestionate central de `dispatch_message`.
 """
 
 from __future__ import annotations
 
+import logging
 import time
+from dataclasses import replace
+from typing import Awaitable, Callable
 
+from commands.dispatch import DispatchResult, dispatch_message
 from commands.registry import Command, CommandRegistry
-from commands.dispatch import split_for_discord
 from providers.base import ProviderResponse
-from providers.fallback import generate as groq_generate
-from security.redaction import friendly_error_message
-from security.resource_guards import (
-    RATE_LIMIT_MESSAGE,
-    Cooldown,
-    truncate_input,
-)
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
+ProviderCall = Callable[[str], Awaitable[ProviderResponse]]
 
 
-def _safe_provider_error(error: str | None, status_code: int | None) -> str:
-    if status_code == 429:
-        return RATE_LIMIT_MESSAGE
-    return friendly_error_message()
+def _health_header(
+    response: ProviderResponse,
+    latency_ms: int,
+    *,
+    cooldown_seconds: float,
+    max_input_chars: int,
+    timeout_seconds: float,
+) -> str:
+    provider_label = response.provider or "necunoscut"
+    model_label = response.model or "necunoscut"
+    return "\n".join(
+        [
+            CHECK_TITLE,
+            f"✅ Conexiune LLM: OK ({provider_label})",
+            f"⏱️ Latență: {latency_ms} ms",
+            f"🤖 Model: {model_label}",
+            "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse",
+            f"   • Cooldown: {cooldown_seconds}s",
+            f"   • Input max: {max_input_chars} caractere",
+            f"   • Timeout: {timeout_seconds}s",
+            "",
+            "💬 Răspuns de test:",
+        ]
+    )
 
 
 def register(
     registry: CommandRegistry,
     *,
-    cooldown: Cooldown,
+    provider_call: ProviderCall,
+    cooldown: object,
     cooldown_seconds: float,
     max_input_chars: int,
     timeout_seconds: float,
     secrets,
-    logger,
+    logger: logging.Logger,
 ) -> None:
-    async def handler(content: str) -> str:
-        # ── Cooldown (aceeași gardă ca dispatch_message) ──
-        allow = getattr(cooldown, "allow", None)
-        if not callable(allow) or not allow():
-            return ""
-
-        # ── Trunchiere input ("ping" e scurt, dar aplicăm pentru consistență) ──
-        truncated, _ = truncate_input("ping", max_input_chars)
-
-        # ── Apel provider (fallback OpenRouter → Groq) cu latență ──
+    async def timed_call(prompt: str) -> ProviderResponse:
         start = time.monotonic()
-        response: ProviderResponse = await groq_generate(truncated)
+        response = await provider_call(prompt)
         latency_ms = int((time.monotonic() - start) * 1000)
-
-        if response.ok:
-            text = secrets.redact((response.text or "").strip())
-            chunks = split_for_discord(text) or (friendly_error_message(),)
-            provider_label = getattr(response, "provider", "") or "necunoscut"
-            model_label = getattr(response, "model", "") or "necunoscut"
-            lines = [
-                CHECK_TITLE,
-                f"✅ Conexiune LLM: OK ({provider_label})",
-                f"⏱️ Latență: {latency_ms} ms",
-                f"🤖 Model: {model_label}",
-                "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse",
-                f"   • Cooldown: {cooldown_seconds}s",
-                f"   • Input max: {max_input_chars} caractere",
-                f"   • Timeout: {timeout_seconds}s",
-                "",
-                "💬 Răspuns de test:",
-            ]
-            lines.extend(chunks)
-            return "\n".join(lines)
-
-        # ── Eroare: mesaj sigur + extend cooldown pe 429 ──
-        status_code = getattr(response, "status_code", None)
-        retry_after = getattr(response, "retry_after", None)
-        if isinstance(retry_after, (int, float)):
-            cooldown.extend(retry_after)
-        logger.error("Eroare !check: %s", secrets.redact(str(response.error or "necunoscută")))
-        return _safe_provider_error(
-            response.error if isinstance(response.error, str) else None, status_code
+        if not response.ok:
+            return response
+        header = _health_header(
+            response,
+            latency_ms,
+            cooldown_seconds=cooldown_seconds,
+            max_input_chars=max_input_chars,
+            timeout_seconds=timeout_seconds,
         )
+        return replace(response, text=f"{header}\n{response.text}")
+
+    async def handler(content: str) -> str:
+        # Header-ul + răspunsul de test trec împreună prin redacție și paginare.
+        result: DispatchResult = await dispatch_message(
+            "ping",
+            provider_call=timed_call,
+            cooldown=cooldown,
+            max_input_chars=max_input_chars,
+            secrets=secrets,
+            logger=logger,
+        )
+        if result.cooldown_extend is not None:
+            extend = getattr(cooldown, "extend", None)
+            if callable(extend):
+                extend(result.cooldown_extend)
+        return "\n".join(result.replies)
 
     registry.register(
         Command(
