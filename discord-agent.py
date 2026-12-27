@@ -63,12 +63,14 @@ def build_command_registry(
     role_text: str,
     limits: ResourceLimits,
     cooldown: Cooldown,
+    provider_call: Callable[[str], Awaitable[ProviderResponse]] = groq_generate,
 ) -> CommandRegistry:
     """Construiește registry-ul de comenzi cu !help și !check."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
     register_check(
         registry,
+        provider_call=provider_call,
         cooldown=cooldown,
         cooldown_seconds=limits.cooldown_seconds,
         max_input_chars=limits.max_input_chars,

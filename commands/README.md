@@ -9,10 +9,8 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `dispatch.py` | `dispatch_message()`: aplică cooldown-ul, trunchierea la `MAX_INPUT_CHARS`, apelează providerul injectat, redactează răspunsul, îl împarte în bucăți sigure pentru Discord (`split_for_discord`, max 1900 caractere / 3 chunk-uri) și traduce erorile în mesaje sigure (`SAFE_ERROR_MESSAGES`). La HTTP 429 returnează `cooldown_extend` din `retry-after`. |
 | `registry.py` | `Command` (nume, handler async, descriere) și `CommandRegistry` (`register`, `get`, `list_names`, `list_descriptions`). Comenzile sunt identify după prefixul `!`. |
 | `help.py` | `register_help()`: comanda `!help` — listează comenzile active și rolul agentului din `rol_agent.info`, cu redactarea secretelor. |
-| `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq (trimite `ping`, afișează `✅ Conexiune LLM: OK (provider)`, latență, model activ, gărzi active și răspuns de test). |
+| `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq (trimite `ping`, afișează `✅ Conexiune LLM: OK (provider)`, latență, model activ, gărzi active și răspuns de test). Rulează **prin `dispatch_message`** cu `provider_call` injectat (#37), fără gărzi duplică. |
 | `__init__.py` | Marchează pachetul Python. |
-
-> Notă: `!check` duplică încă o parte din gărzile din `dispatch_message` (cooldown/trunchiere/redacție) — refactorizarea prin `dispatch_message` e urmărită în issue-ul #37 (v0.0.3).
 
 ## La ce e bun
 
@@ -40,7 +38,7 @@ Defaulturile și limitele sunt definite într-un singur loc: `security/config.py
 ```python
 # discord-agent.py → build_command_registry()
 register_help(registry, role_text, secrets=secrets)
-register_check(registry, cooldown=cooldown, ...)
+register_check(registry, provider_call=groq_generate, cooldown=cooldown, ...)
 # aici se adaugă și comanda nouă: register_my_command(registry, ...)
 ```
 
@@ -70,5 +68,4 @@ Scoate (sau comentează) linia de `register_*` din `build_command_registry()` î
 
 ## Extindere în alte versiuni
 
-- Trecererea `!check` prin `dispatch_message` (#37) elimină duplicarea gărzilor.
 - Paginarea și reziliența răspunsurilor de comenzi sunt urmărite în #35.
