@@ -65,8 +65,9 @@ def make_message(
     user_id: int = 2,
     attachments: list | None = None,
     mentions: object | None = None,
+    **extra,
 ) -> SimpleNamespace:
-    return SimpleNamespace(
+    message = SimpleNamespace(
         content=content,
         channel=FakeChannel(channel_id),
         author=SimpleNamespace(id=user_id, bot=False),
@@ -74,6 +75,9 @@ def make_message(
         attachments=attachments or [],
         mentions=mentions,
     )
+    for key, value in extra.items():
+        setattr(message, key, value)
+    return message
 
 
 def mentions(users=(), roles=(), everyone: bool = False) -> SimpleNamespace:
@@ -82,6 +86,19 @@ def mentions(users=(), roles=(), everyone: bool = False) -> SimpleNamespace:
         roles=[SimpleNamespace(id=rid) for rid in roles],
         everyone=everyone,
     )
+
+
+def discord_mentions(
+    users=(), roles=(), *, raw_users=None, raw_roles=None, everyone: bool = False
+) -> dict[str, object]:
+    """Atribute reale ``discord.Message`` (#83): liste de obiecte + raw_* din conținut."""
+    return {
+        "mentions": [SimpleNamespace(id=uid) for uid in users],
+        "role_mentions": [SimpleNamespace(id=rid) for rid in roles],
+        "raw_mentions": list(users if raw_users is None else raw_users),
+        "raw_role_mentions": list(roles if raw_roles is None else raw_roles),
+        "mention_everyone": everyone,
+    }
 
 
 class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
@@ -251,7 +268,7 @@ class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self) -> None:
         self.logger.handlers.clear()
 
-    async def _run(self, content: str, mention_data: SimpleNamespace) -> tuple[list[str], list[str]]:
+    async def _run(self, content: str, mention_data: object) -> tuple[list[str], list[str]]:
         seen: list[str] = []
 
         async def provider(text: str) -> ProviderResponse:
@@ -259,7 +276,8 @@ class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
             return ProviderResponse(ok=True, text="răspuns")
 
         self.handler.provider_call = provider
-        message = make_message(content, mentions=mention_data)
+        kwargs = mention_data if isinstance(mention_data, dict) else {"mentions": mention_data}
+        message = make_message(content, **kwargs)
         await self.handler.on_message(message)
         return message.channel.sent, seen
 
@@ -336,6 +354,52 @@ class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
                 make_message("x", mentions=mentions(roles=[42])), bot_id=self.BOT_ID
             )
         )
+
+    async def test_real_discord_other_user_mention_is_ignored(self) -> None:
+        sent, seen = await self._run("<@777> salut", discord_mentions(users=[777]))
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+        # Cooldown-ul nu a fost consumat.
+        sent2, seen2 = await self._run("salut", discord_mentions())
+        self.assertEqual(seen2, ["salut"])
+        self.assertEqual(sent2, ["răspuns"])
+
+    async def test_real_discord_role_mention_is_ignored(self) -> None:
+        role_id = 1585298852540325920
+        sent, seen = await self._run(
+            f"Hey <@&{role_id}>", discord_mentions(roles=[role_id])
+        )
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+
+    async def test_real_discord_uncached_role_in_raw_mentions_is_ignored(self) -> None:
+        # Role-ul nu e în cache-ul guild-ului: doar raw_role_mentions îl conține (#83).
+        sent, seen = await self._run(
+            "Hey <@&1585298852540325920>",
+            discord_mentions(raw_roles=[1585298852540325920]),
+        )
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
+
+    async def test_real_discord_allowed_cases_and_priority(self) -> None:
+        sent, seen = await self._run("<@999> salut", discord_mentions(users=[self.BOT_ID]))
+        self.assertEqual(seen, ["<@999> salut"])
+        self.assertEqual(sent, ["răspuns"])
+        self.cooldown = Cooldown(2.0)
+        self.handler.cooldown = self.cooldown
+
+        sent, seen = await self._run("@everyone salut", discord_mentions(everyone=True))
+        self.assertEqual(seen, ["@everyone salut"])
+        self.assertEqual(sent, ["răspuns"])
+        self.cooldown = Cooldown(2.0)
+        self.handler.cooldown = self.cooldown
+
+        sent, seen = await self._run(
+            "<@999> <@777> salut",
+            discord_mentions(users=[self.BOT_ID, 777], everyone=True),
+        )
+        self.assertEqual(sent, [])
+        self.assertEqual(seen, [])
 
 
 if __name__ == "__main__":
