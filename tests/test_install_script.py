@@ -70,6 +70,13 @@ class InstallScriptTests(unittest.TestCase):
         # Installerul e rulat pentru toate țintele, nu doar pentru latest (#43).
         self.assertNotIn('if [ "$target" = "latest" ]; then\n        echo "🔄 Rulare automată', content)
 
+    def test_version_switch_accepts_any_semver_tag(self) -> None:
+        # #84: după publicarea tag-ului v0.0.3, --version=v0.0.3 trebuie acceptat.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('elif [[ "$target" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then', content)
+        self.assertIn('<vX.Y.Z|latest>', content)
+        self.assertIn("--version=v0.0.3", (ROOT_DIR / "README.md").read_text(encoding="utf-8"))
+
     def test_unittest_output_hides_expected_logger_noise(self) -> None:
         content = INSTALL_SH.read_text(encoding="utf-8")
         # #50: liniile de log ale testelor nu trebuie să pară erori de instalare,

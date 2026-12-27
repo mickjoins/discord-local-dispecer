@@ -186,7 +186,7 @@ O instalare v0.0.2 cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel
 ### Schimbarea versiunii (`--version`, distructiv)
 
 ```bash
-./install.sh --version=v0.0.2 --yes   # sau --version=v0.0.1 / --version=latest
+./install.sh --version=v0.0.3 --yes   # sau orice tag vX.Y.Z publicat / --version=latest
 ```
 
 ⚠️ **Clean slate**: șterge **tot** din folderul proiectului (inclusiv `.env`, `providers/*.env`, `rol_agent.info`), păstrând doar `.git`, apoi aplică sursa țintei și rulează installerul acelei versiuni. În TTY se cere confirmarea `🔐 Sigur? [y/N]`; `--yes` confirmă automat. `./install.sh` și `--renew` / `--upgrade` **nu** schimbă versiunea instalată.

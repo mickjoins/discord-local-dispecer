@@ -86,7 +86,7 @@ for arg in "$@"; do
             VERSION_SWITCH=1
             ;;
         --help|-h)
-            echo "Utilizare: ./install.sh [--non-interactive | --renew | --upgrade | --version <v0.0.1|v0.0.2|latest> [--yes]]"
+            echo "Utilizare: ./install.sh [--non-interactive | --renew | --upgrade | --version <vX.Y.Z|latest> [--yes]]"
             echo "  (implicit)         completează doar cheile goale, păstrează restul"
             echo "  --renew            reîntreabă toate valorile (inclusiv rolul agentului); ENTER = păstrează cea veche"
             echo "                     (alias: --reconfigure; necesită terminal real / TTY)"
@@ -280,8 +280,11 @@ switch_version() {
         ref="$target"
     elif [ "$target" = "latest" ]; then
         ref="main"
+    elif [[ "$target" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        # Tag publicat pe GitHub (ex. v0.0.3): descărcat din codeload.
+        ref="$target"
     else
-        echo "❌ Versiune necunoscută: '$target'. Folosește v0.0.1, v0.0.2 sau latest." >&2
+        echo "❌ Versiune necunoscută: '$target'. Folosește un tag vX.Y.Z (ex. v0.0.3) sau latest." >&2
         return 1
     fi
 
@@ -348,7 +351,7 @@ switch_version() {
 
 if [ "$VERSION_SWITCH" -eq 1 ]; then
     if [ -z "$VERSION_TARGET" ]; then
-        echo "❌ --version necesită o valoare: v0.0.1 | v0.0.2 | latest" >&2
+        echo "❌ --version necesită o valoare: vX.Y.Z (ex. v0.0.3) | latest" >&2
         exit 2
     fi
     switch_version "$VERSION_TARGET" || exit 1
