@@ -19,8 +19,9 @@ REDACTED = "***[BLOCKED_CREDENTIAL]***"
 # Plase de siguranță pentru tokeni/chei care nu au fost încărcați din .env
 _DISCORD_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}")
 _GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]{20,}")
+_OPENROUTER_KEY_RE = re.compile(r"sk-or-v1-[A-Za-z0-9_-]{20,}")
 
-_ENV_KEYS = ("DISCORD_TOKEN", "GROQ_API_KEY")
+_ENV_KEYS = ("DISCORD_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY")
 
 
 class SecretRegistry:
@@ -50,6 +51,7 @@ class SecretRegistry:
             value = value.replace(secret, REDACTED)
         value = _DISCORD_TOKEN_RE.sub(REDACTED, value)
         value = _GROQ_KEY_RE.sub(REDACTED, value)
+        value = _OPENROUTER_KEY_RE.sub(REDACTED, value)
         return value
 
     def redact_exception(self, exc: BaseException) -> str:

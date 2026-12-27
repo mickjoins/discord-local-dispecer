@@ -89,7 +89,9 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.logger.handlers.clear()
 
     async def test_check_returns_health_text_on_success(self) -> None:
-        fake_response = ProviderResponse(ok=True, text="pong")
+        fake_response = ProviderResponse(
+            ok=True, text="pong", provider="openrouter", model="openrouter/free"
+        )
 
         async def fake_generate(
             prompt: str, system_prompt: str | None = None
@@ -109,9 +111,9 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
             cmd = self.registry.get("check")
             self.assertIsNotNone(cmd)
             reply = await cmd.handler("!check")
-            self.assertIn("✅ Conexiune Groq: OK", reply)
+            self.assertIn("✅ Conexiune LLM: OK (openrouter)", reply)
             self.assertIn("⏱️ Latență:", reply)
-            self.assertIn("🤖 Model:", reply)
+            self.assertIn("🤖 Model: openrouter/free", reply)
             self.assertIn("🛡️ Securitate:", reply)
             self.assertIn("• Cooldown: 2.0s", reply)
             self.assertIn("• Input max: 8000 caractere", reply)

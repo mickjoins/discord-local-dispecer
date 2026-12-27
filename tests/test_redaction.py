@@ -18,6 +18,7 @@ from security.redaction import (
 
 TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
 GROQ_KEY = "gsk_FAKEKEY123456789012345678901234567890"
+OPENROUTER_KEY = "sk-or-v1-FAKEKEY123456789012345678901234"
 
 
 class BrokenStrError(Exception):
@@ -27,14 +28,15 @@ class BrokenStrError(Exception):
 
 class RedactionTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry = SecretRegistry([TOKEN, GROQ_KEY])
+        self.registry = SecretRegistry([TOKEN, GROQ_KEY, OPENROUTER_KEY])
 
     def test_exact_secrets_are_redacted(self) -> None:
-        text = f"Authorization: Bearer {GROQ_KEY} | discord={TOKEN}"
+        text = f"Authorization: Bearer {GROQ_KEY} / {OPENROUTER_KEY} | discord={TOKEN}"
         result = self.registry.redact(text)
-        self.assertEqual(result, f"Authorization: Bearer {REDACTED} | discord={REDACTED}")
+        self.assertEqual(result, f"Authorization: Bearer {REDACTED} / {REDACTED} | discord={REDACTED}")
         self.assertNotIn(TOKEN, result)
         self.assertNotIn(GROQ_KEY, result)
+        self.assertNotIn(OPENROUTER_KEY, result)
 
     def test_short_exact_secrets_are_redacted(self) -> None:
         registry = SecretRegistry(["abc"])
@@ -43,18 +45,22 @@ class RedactionTests(unittest.TestCase):
     def test_regex_patterns_work_even_for_unknown_secrets(self) -> None:
         other_token = "ZZZZZZZZZZZZZZZZZZZZZZZZZZ.YYYYYY.XXXXXXXXXXXXXXXXXXXXXXXXXXX"
         other_key = "gsk_0123456789abcdefghijklmnopqrstuvwxyz"
-        result = SecretRegistry().redact(f"{other_token} {other_key}")
-        self.assertEqual(result, f"{REDACTED} {REDACTED}")
+        other_or_key = "sk-or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
+        result = SecretRegistry().redact(f"{other_token} {other_key} {other_or_key}")
+        self.assertEqual(result, f"{REDACTED} {REDACTED} {REDACTED}")
 
     def test_registry_loads_from_env_files_without_logging_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             main_env = Path(tmp) / ".env"
             groq_env = Path(tmp) / "groq.env"
+            or_env = Path(tmp) / "openrouter.env"
             main_env.write_text(f'DISCORD_TOKEN="{TOKEN}"\nDISCORD_CHANNEL_ID=123\n', encoding="utf-8")
             groq_env.write_text(f"GROQ_API_KEY={GROQ_KEY}\n", encoding="utf-8")
-            registry = SecretRegistry.from_env(main_env, groq_env)
+            or_env.write_text(f"OPENROUTER_API_KEY={OPENROUTER_KEY}\n", encoding="utf-8")
+            registry = SecretRegistry.from_env(main_env, groq_env, or_env)
             self.assertEqual(registry.redact(TOKEN), REDACTED)
             self.assertEqual(registry.redact(GROQ_KEY), REDACTED)
+            self.assertEqual(registry.redact(OPENROUTER_KEY), REDACTED)
             self.assertEqual(registry.redact("123"), "123")
 
     def test_logging_filter_redacts_message_args_and_traceback(self) -> None:
