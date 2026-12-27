@@ -801,8 +801,9 @@ if [ "$INTERACTIVE" -eq 1 ]; then
     if sudo -v \
         && sudo cp "$SERVICE_FILE" "/etc/systemd/system/${SERVICE_NAME}.service" \
         && sudo systemctl daemon-reload \
-        && sudo systemctl enable --now "$SERVICE_NAME"; then
-        echo "✅ Serviciul $SERVICE_NAME este activat și pornit."
+        && sudo systemctl enable --now "$SERVICE_NAME" \
+        && sudo systemctl restart "$SERVICE_NAME"; then
+        echo "✅ Serviciul $SERVICE_NAME este activat, repornit cu codul nou și pornit."
         echo "   Status:   sudo systemctl status $SERVICE_NAME"
         echo "   Loguri:   sudo journalctl -u $SERVICE_NAME -f"
     else
@@ -810,6 +811,7 @@ if [ "$INTERACTIVE" -eq 1 ]; then
         echo "   Rulează manual:" >&2
         echo "      sudo cp $SERVICE_FILE /etc/systemd/system/" >&2
         echo "      sudo systemctl daemon-reload && sudo systemctl enable --now $SERVICE_NAME" >&2
+        echo "      sudo systemctl restart $SERVICE_NAME" >&2
     fi
 else
     echo "👉 Următorii pași:"

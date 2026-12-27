@@ -135,6 +135,12 @@ class InstallScriptTests(unittest.TestCase):
                   "deploy/discord-local-dispecer.service.example"):
             self.assertIn(f, content)
 
+    def test_installer_restarts_service_after_upgrade(self) -> None:
+        # #95: enable --now nu repornește un serviciu deja activ; upgrade-ul
+        # trebuie să încarce codul nou fără reboot manual.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('&& sudo systemctl restart "$SERVICE_NAME"; then', content)
+
 
 if __name__ == "__main__":
     unittest.main()
