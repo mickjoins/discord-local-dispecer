@@ -1,25 +1,34 @@
-"""Comandă `!check` (#37, #97): health-check prin `dispatch_message`.
+"""Comandă `!check` (#37, #97, #101): health-check prin `dispatch_message`.
 
-Afișează ordinea de fallback și starea fiecărui provider, păstrând un singur
-apel `dispatch_message` (o singură consumare de cooldown, redacție și
-paginare). Mesajele normale nu se schimbă.
+Afișează ordinea de fallback, starea fiecărui provider și modelele
+configurate per provider (fără chei/tokenuri, fără apeluri LLM suplimentare).
+Păstrează un singur apel `dispatch_message` (o singură consumare de cooldown,
+redacție și paginare). Mesajele normale nu se schimbă.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from commands.dispatch import DispatchResult, dispatch_message
 from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from providers.fallback import PROVIDER_ORDER
+from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_DEFAULT_MODEL
+from providers.openrouter import DEFAULT_MODEL as OPENROUTER_DEFAULT_MODEL
+from security.env import read_env_values
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
 FALLBACK_LABEL = {"openrouter": "OpenRouter", "groq": "Groq"}
 ProviderCall = Callable[[str], Awaitable[ProviderResponse]]
 ProviderCalls = dict[str, ProviderCall]
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
+GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 
 
 def _provider_label(name: str) -> str:
@@ -28,6 +37,40 @@ def _provider_label(name: str) -> str:
 
 def _fallback_order_line() -> str:
     return "🔁 Ordine fallback: " + " → ".join(_provider_label(n) for n in PROVIDER_ORDER)
+
+
+def _provider_config(name: str) -> tuple[str, str, str]:
+    """Returnează (model_configurat, status, fallback_modele) pentru un provider.
+
+    Niciuna cheie API nu e citită afișată: statusul se deduce doar din
+    prezența cheii în fișierul de mediu.
+    """
+    if name == "openrouter":
+        data = read_env_values(OPENROUTER_ENV)
+        model = data.get("OPENROUTER_MODEL") or OPENROUTER_DEFAULT_MODEL
+        configured = bool((data.get("OPENROUTER_API_KEY") or "").strip())
+        status = "configurat" if configured else "neconfigurat"
+        return model, status, ""
+    if name == "groq":
+        data = read_env_values(GROQ_ENV)
+        model = data.get("GROQ_MODEL") or GROQ_DEFAULT_MODEL
+        configured = bool((data.get("GROQ_API_KEY") or "").strip())
+        status = "configurat" if configured else "neconfigurat"
+        fallback = ", ".join(DEFAULT_FALLBACK_MODELS)
+        return model, status, fallback
+    return "", "necunoscut", ""
+
+
+def _config_section() -> list[str]:
+    lines: list[str] = ["📋 Modele configurate:"]
+    for name in PROVIDER_ORDER:
+        label = _provider_label(name)
+        model, status, fallback = _provider_config(name)
+        line = f"   • {label}: {model} — {status}"
+        if fallback:
+            line += f" (fallback: {fallback})"
+        lines.append(line)
+    return lines
 
 
 async def _probe_all(
@@ -73,6 +116,8 @@ async def _probe_all(
                 winner_text = (response.text or "").strip()
         else:
             lines.append(f"❌ {label}: eșec ({latency_ms} ms)")
+
+    lines.extend([""] + _config_section())
 
     lines.extend(["", "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse", f"   • Cooldown: {cooldown_seconds}s", f"   • Input max: {max_input_chars} caractere", "", "💬 Răspuns de test:"])
     if winner_text:

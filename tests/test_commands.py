@@ -133,6 +133,25 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("⏱️ Timeout: 25.0s", reply)
         self.assertIn("💬 Răspuns de test:", reply)
         self.assertIn("pong", reply)
+        self.assertIn("📋 Modele configurate:", reply)
+        self.assertIn("OpenRouter:", reply)
+        self.assertIn("Groq:", reply)
+
+    async def test_check_afiseaza_modele_configurate(self) -> None:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="openrouter")
+
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="groq")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!check")
+        self.assertIn("📋 Modele configurate:", reply)
+        self.assertIn("OpenRouter: openrouter/free — configurat", reply)
+        self.assertIn("Groq: openai/gpt-oss-120b — configurat", reply)
+        self.assertIn("fallback: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b", reply)
 
     async def test_check_reports_one_provider_failed(self) -> None:
         openrouter_response = ProviderResponse(
