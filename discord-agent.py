@@ -28,6 +28,7 @@ from commands.check import register as register_check
 from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
+from commands.task import register as register_task
 from providers.base import ProviderResponse
 from providers.fallback import generate as fallback_generate, close_clients
 from security.allowlist import Allowlist, is_addressed_to_bot, is_message_allowed, load_allowlist
@@ -65,7 +66,7 @@ def build_command_registry(
     cooldown: Cooldown,
     provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> CommandRegistry:
-    """Construiește registry-ul de comenzi cu !help și !check."""
+    """Construiește registry-ul de comenzi cu !help, !check și !task (#107)."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
     register_check(
@@ -75,6 +76,14 @@ def build_command_registry(
         cooldown_seconds=limits.cooldown_seconds,
         max_input_chars=limits.max_input_chars,
         timeout_seconds=limits.timeout_seconds,
+        secrets=secrets,
+        logger=logger,
+    )
+    register_task(
+        registry,
+        role_text=role_text,
+        cooldown=cooldown,
+        limits=limits,
         secrets=secrets,
         logger=logger,
     )

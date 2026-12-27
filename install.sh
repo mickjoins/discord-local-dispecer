@@ -506,6 +506,8 @@ __pycache__/
 workspace/
 .uv-cache/
 .venv/
+.opencode-cache/
+.opencode-data/
 uv.lock
 INNER
 fi

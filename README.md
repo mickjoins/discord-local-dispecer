@@ -17,7 +17,8 @@ Toate fișierele de aplicație vin **direct din repo** (`discord-agent.py`, `com
 | --- | --- |
 | `install.sh` | Installer / configurare ghidată / upgrade / switch de versiune. |
 | `discord-agent.py` | Punct de intrare Discord (`AgentHandler`, `build_client`, `build_command_registry`), cu logging securizat. |
-| `commands/` | `!help`, `!check` și dispecerul de mesaje (`dispatch.py`). Vezi [`commands/README.md`](commands/README.md). |
+| `commands/` | `!help`, `!check`, `!task` și dispecerul de mesaje (`dispatch.py`). Vezi [`commands/README.md`](commands/README.md). |
+| `tools/` | Tool-uri GitHub (`tools/github.py`: issue/comment/commit+push/PR prin `gh`/`git`, fără shell) pentru agenții CLI (#107). |
 | `providers/` | Provideri async OpenRouter și Groq, lanțul de fallback și șabloane `*.env.example`. Vezi [`providers/README.md`](providers/README.md). |
 | `security/` | Allowlist, redactare secrete, limite și gărzi de resurse, parsare configurare. |
 | `tests/` | Validatorul `check_config.py` + suita unitară (`test_*.py`, fără rețea/secrete reale). |
@@ -176,6 +177,9 @@ Comenzile sunt înregistrate explicit în `build_command_registry()` din `discor
 | --- | --- |
 | `!help` | Afișează `🤖 **Comenzi active:**` și `📋 **Rol agent:**` din `rol_agent.info` (cu redactarea eventualelor secrete din rol). |
 | `!check` | Health-check real prin lanțul OpenRouter → Groq: trimite `ping`, apoi afișează `✅ Conexiune LLM: OK (<provider>)`, latența în ms, `🤖 Model: <modelul care a răspuns>`, gărzile active și răspunsul de test (`pong`). La eroare afișează un mesaj sigur și prelungește cooldown-ul pe `429`. |
+| `!task <cerere>` | Rulează cererea prin OpenCode (`opencode run --auto`, modelul `opencode/big-pickle` din `~/.config/opencode/opencode.jsonc`), primul provider din lanțul OpenCode → Kilo → agy (#107). Trece prin aceleași gărzi (`dispatch_message`): cooldown, trunchiere, redactare, paginare; la depășirea limitei zilnice întoarce mesaj de rate-limit pentru fallback. |
+
+OpenCode poate apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push` și `pr-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
 
 Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 
