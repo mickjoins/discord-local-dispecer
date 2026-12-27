@@ -10,7 +10,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `registry.py` | `Command` (nume, handler async, descriere) și `CommandRegistry` (`register`, `get`, `list_names`, `list_descriptions`). Comenzile sunt identify după prefixul `!`. |
 | `help.py` | `register_help()`: comanda `!help` — listează comenzile active și rolul agentului din `rol_agent.info`, cu redactarea secretelor. |
 | `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq (trimite `ping`, afișează `✅ Conexiune LLM: OK (provider)`, latență, model activ, gărzi active și răspuns de test). Rulează **prin `dispatch_message`** cu `provider_call` injectat (#37), fără gărzi duplică. |
-| `task.py` | `register_task()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto`, cu fallback automat la `kilo run --auto` la limită zilnică sau CLI lipsă (#107, #108; `agy` urmează în #106), folosind rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py`. Trecând prin `dispatch_message`, primește aceleași gărzi; dacă tot lanțul e limitat, întoarce `429` → mesaj sigur. `provider_call` e injectabil, deci testabil fără subprocess real. |
+| `task.py` | `register_task()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto`, cu fallback automat la `kilo run --auto` la limită zilnică sau CLI lipsă (#107, #108; `agy` urmează în #106), folosind rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py`. Ordinea/activarea providerilor vine din `TASK_PROVIDERS` (`.env`, #110). Trecând prin `dispatch_message`, primește aceleași gărzi; dacă tot lanțul e limitat, întoarce `429` → mesaj sigur. `provider_call` e injectabil, deci testabil fără subprocess real. |
 | `__init__.py` | Marchează pachetul Python. |
 
 ## La ce e bun
@@ -24,6 +24,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | Setare | Fișier | Cum afectează |
 | --- | --- | --- |
 | `COOLDOWN_SECONDS` | `.env` | Interval minim între mesaje (`Cooldown`); `dispatch_message` și `!check` ignoră mesajele din fereastră. |
+| `TASK_PROVIDERS` | `.env` | Listă opțională separată prin virgule (`opencode,kilo`) care setează ordinea și activarea providerilor pentru `!task` (#110); numele necunoscute se ignoră, iar lista goală/invalidă revine la default. |
 | `MAX_INPUT_CHARS` | `providers/groq.env` (global, pentru `dispatch_message`) | Trunchierea inputului înainte de provider, cu avertisment pe Discord. `MAX_INPUT_CHARS` din `providers/openrouter.env` limitează separat cererea către OpenRouter (#85). |
 | `TIMEOUT_SECONDS` | `providers/groq.env` (global, pentru `ResourceLimits` / `!check`) | Timeout de referință al gărzilor; la expirare se trimite mesaj controlat. `TIMEOUT_SECONDS` din `providers/openrouter.env` setează timeout-ul clientului HTTP OpenRouter (#85). |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | `providers/openrouter.env` | Primul provider încercat de `!check` și de mesaje; la eroare se face fallback la Groq. |

@@ -128,6 +128,21 @@ class CheckConfigTests(unittest.TestCase):
             self.assertEqual(len(errors), 2)
             self.assertTrue(all("providers/openrouter.env" in e for e in errors))
 
+    def test_task_providers_warns_on_unknown_without_leaking_value(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._write_valid(Path(tmp))
+            paths[0].write_text(
+                paths[0].read_text(encoding="utf-8") + "TASK_PROVIDERS=opencode,agentFantoma\n",
+                encoding="utf-8",
+            )
+            ok, errors, warnings = self.module.run_config_checks(*paths)
+            self.assertTrue(ok)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("TASK_PROVIDERS" in w for w in warnings))
+            self.assertFalse(any("agentFantoma" in w for w in warnings))
+
     def test_example_files_and_installer_are_in_sync(self) -> None:
         main_example = MAIN_EXAMPLE.read_text(encoding="utf-8")
         groq_example = GROQ_EXAMPLE.read_text(encoding="utf-8")
