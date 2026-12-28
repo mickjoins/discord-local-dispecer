@@ -27,6 +27,7 @@ from dotenv import dotenv_values
 from commands.check import register as register_check
 from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
+from commands.github import register as register_github
 from commands.registry import Command, CommandRegistry
 from commands.task import register as register_task
 from providers.base import ProviderResponse
@@ -71,6 +72,7 @@ def build_command_registry(
     """Construiește registry-ul de comenzi cu !help, !check și !task (#107)."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
+    register_github(registry, logger=logger)
     register_check(
         registry,
         provider_calls={
