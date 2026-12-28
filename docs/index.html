@@ -21,9 +21,40 @@
   <header>
     <h1>📚 Discord Bridge — Documentație</h1>
     <p>Indexul paginilor HTML din acest folder, pentru instalare, funcționalități și rezultatele testelor.</p>
+    <p><strong>Versiunea curentă:</strong> <code>v0.0.3</code> (<code>pyproject.toml</code>: <code>0.1</code>).</p>
   </header>
 
   <main>
+    <h2>Despre proiect</h2>
+    <p><strong>Discord Bridge</strong> (<code>discord-local-dispecer</code>) este un agent/dispecer AI ușor pentru
+      <strong>Raspberry Pi</strong>, care conectează un canal privat de <strong>Discord</strong> cu modele LLM prin
+      <strong>OpenRouter</strong> (prioritar), cu fallback automat pe <strong>GroqCloud</strong>. Rulează ca serviciu
+      <code>systemd</code>, izolat per director: fiecare folder are propriile fișiere <code>.env</code>, propriul rol
+      (<code>rol_agent.info</code>) și propria unitate de serviciu. Merge și pe <strong>Linux</strong>.</p>
+    <ul>
+      <li><strong>Text-only</strong>, fără atașamente sau slash commands.</li>
+      <li><strong>Allowlist strict</strong>: răspunde unui singur utilizator, într-un singur canal, fără privilegii pe server.</li>
+      <li><strong>Secrete locale</strong>, redactate în loguri și în mesajele Discord.</li>
+      <li><strong>Fallback automat</strong>: OpenRouter → GroqCloud, cu coadă de modele free în cadrul ambilor provideri.</li>
+    </ul>
+
+    <h2>Rolul agentului (<code>rol_agent.info</code>)</h2>
+    <p>Orice rol de agent poate fi definit prin fișierul <code>rol_agent.info</code> (configurat ghidat în
+      <code>install.sh</code>, cu <code>--renew</code> păstrând rolul existent la ENTER). Rolul este injectat în promptul
+      agentului.</p>
+
+    <h2>Provideri (routere)</h2>
+    <ul>
+      <li><strong>OpenRouter</strong> — prioritar, model <code>openrouter/free</code>.</li>
+      <li><strong>GroqCloud</strong> — fallback, cu coadă de modele free text-only.</li>
+    </ul>
+
+    <h2>Tool-uri implementate</h2>
+    <ul>
+      <li><strong>GitHub</strong> (<code>tools/github.py</code>): issue / comment / commit+push / PR prin <code>gh</code>/<code>git</code>, fără shell, pentru agenții CLI.</li>
+      <li>Comenzi Discord: <code>!help</code>, <code>!check</code>, <code>!task</code> și dispecerul de mesaje (<code>commands/dispatch.py</code>).</li>
+    </ul>
+
     <h2>Pagini</h2>
     <ul>
       <li><a href="Changes.html">Changes.html</a> — istoricul versiunilor: funcționalități implementate, issues rezolvate și issues cunoscute.</li>
