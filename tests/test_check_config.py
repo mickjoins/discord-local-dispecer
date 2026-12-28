@@ -155,7 +155,6 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn("DISCORD_TOKEN=\"\"", main_example)
         self.assertIn("GROQ_API_KEY=\"\"", groq_example)
         self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", groq_example)
-        self.assertIn(f"GROQ_MODEL=\"{DEFAULT_MODEL}\"", installer)
         self.assertIn('OPENROUTER_API_KEY=""', or_example)
         self.assertIn(f'OPENROUTER_MODEL="{OPENROUTER_DEFAULT_MODEL}"', or_example)
         self.assertIn("MAX_INPUT_CHARS=8000", or_example)
@@ -164,7 +163,6 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn('if [ ! -f "$PROJECT_DIR/.env.example" ]; then', installer)
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/groq.env.example" ]; then', installer)
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/openrouter.env.example" ]; then', installer)
-        self.assertIn("MAX_INPUT_CHARS=8000", installer)
         # Validatorul vine doar din repo; installer-ul nu mai generează/embed-uiește check_config.py.
         self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/tests/check_config.py"', installer)
 

@@ -591,37 +591,18 @@ fi
 
 # 4. Generare șabloane .example (fără valori reale; sursa de adevăr e în repo)
 if [ ! -f "$PROJECT_DIR/.env.example" ]; then
-cat << 'INNER' > "$PROJECT_DIR/.env.example"
-DISCORD_TOKEN=""
-DISCORD_CHANNEL_ID=
-DISCORD_USER_ID=
-COOLDOWN_SECONDS=2
-# Ordinea providerilor CLI pentru !task (opencode, kilo); dezactivează unul omitându-l
-# TASK_PROVIDERS=opencode,kilo
-INNER
+    echo "❌ Lipsește .env.example în $PROJECT_DIR" >&2
+    exit 1
 fi
 
 if [ ! -f "$PROJECT_DIR/providers/groq.env.example" ]; then
-cat << 'INNER' > "$PROJECT_DIR/providers/groq.env.example"
-GROQ_API_KEY=""
-GROQ_MODEL="openai/gpt-oss-120b"
-MAX_INPUT_CHARS=8000
-MAX_OUTPUT_TOKENS=4096
-TIMEOUT_SECONDS=25
-INNER
+    echo "❌ Lipsește providers/groq.env.example în $PROJECT_DIR" >&2
+    exit 1
 fi
 
 if [ ! -f "$PROJECT_DIR/providers/openrouter.env.example" ]; then
-cat << 'INNER' > "$PROJECT_DIR/providers/openrouter.env.example"
-# Configurare locală OpenRouter (nu publica cheia reală)
-OPENROUTER_API_KEY=""
-OPENROUTER_MODEL="openrouter/free"
-# Limită de input (caractere); modelele gratuite au context limitat (~8000)
-MAX_INPUT_CHARS=8000
-MAX_OUTPUT_TOKENS=4096
-# Timeout ferm pentru apelul HTTP (secunde)
-TIMEOUT_SECONDS=25
-INNER
+    echo "❌ Lipsește providers/openrouter.env.example în $PROJECT_DIR" >&2
+    exit 1
 fi
 
 OPENROUTER_ENV_FILE="$PROJECT_DIR/providers/openrouter.env"
