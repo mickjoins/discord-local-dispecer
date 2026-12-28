@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import io
 import logging
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+import commands.check as check_module
 from commands.check import register as register_check
 from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
 from commands.help import register as register_help
@@ -133,6 +137,57 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("⏱️ Timeout: 25.0s", reply)
         self.assertIn("💬 Răspuns de test:", reply)
         self.assertIn("pong", reply)
+        self.assertIn("📋 Modele configurate:", reply)
+        self.assertIn("OpenRouter:", reply)
+        self.assertIn("Groq:", reply)
+
+    async def test_check_afiseaza_modele_configurate(self) -> None:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="openrouter")
+
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="groq")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        with tempfile.TemporaryDirectory() as tmp:
+            openrouter_env = Path(tmp) / "openrouter.env"
+            openrouter_env.write_text("OPENROUTER_API_KEY=sk-or-fake\n", encoding="utf-8")
+            groq_env = Path(tmp) / "groq.env"
+            groq_env.write_text("GROQ_API_KEY=gsk_fake\n", encoding="utf-8")
+            with (
+                patch.object(check_module, "OPENROUTER_ENV", openrouter_env),
+                patch.object(check_module, "GROQ_ENV", groq_env),
+            ):
+                reply = await cmd.handler("!check")
+        self.assertIn("📋 Modele configurate:", reply)
+        self.assertIn("OpenRouter: openrouter/free — configurat", reply)
+        self.assertIn("Groq: openai/gpt-oss-120b — configurat", reply)
+        self.assertIn("fallback: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b", reply)
+
+    async def test_check_afiseaza_modele_neconfigurate(self) -> None:
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="openrouter")
+
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="groq")
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
+        cmd = self.registry.get("check")
+        self.assertIsNotNone(cmd)
+        with tempfile.TemporaryDirectory() as tmp:
+            openrouter_env = Path(tmp) / "openrouter.env"
+            openrouter_env.write_text("OPENROUTER_API_KEY=\n", encoding="utf-8")
+            groq_env = Path(tmp) / "groq.env"
+            groq_env.write_text("GROQ_API_KEY=\n", encoding="utf-8")
+            with (
+                patch.object(check_module, "OPENROUTER_ENV", openrouter_env),
+                patch.object(check_module, "GROQ_ENV", groq_env),
+            ):
+                reply = await cmd.handler("!check")
+        self.assertIn("OpenRouter: openrouter/free — neconfigurat", reply)
+        self.assertIn("Groq: openai/gpt-oss-120b — neconfigurat", reply)
 
     async def test_check_reports_one_provider_failed(self) -> None:
         openrouter_response = ProviderResponse(

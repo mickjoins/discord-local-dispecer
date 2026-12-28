@@ -1,8 +1,9 @@
-"""Comandă `!check` (#37, #97): health-check prin `dispatch_message`.
+"""Comandă `!check` (#37, #97, #101): health-check prin `dispatch_message`.
 
-Afișează ordinea de fallback și starea fiecărui provider, păstrând un singur
-apel `dispatch_message` (o singură consumare de cooldown, redacție și
-paginare). Mesajele normale nu se schimbă.
+Afișează ordinea de fallback, starea fiecărui provider și modelele
+configurate per provider (fără chei/tokenuri, fără apeluri LLM suplimentare).
+Păstrează un singur apel `dispatch_message` (o singură consumare de cooldown,
+redacție și paginare). Mesajele normale nu se schimbă.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from commands.dispatch import DispatchResult, dispatch_message
 from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from providers.fallback import PROVIDER_ORDER
+from providers.groq import DEFAULT_FALLBACK_MODELS, ENV_FILE as GROQ_ENV, GroqConfig
+from providers.openrouter import ENV_FILE as OPENROUTER_ENV, OpenRouterConfig
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
 FALLBACK_LABEL = {"openrouter": "OpenRouter", "groq": "Groq"}
@@ -28,6 +31,34 @@ def _provider_label(name: str) -> str:
 
 def _fallback_order_line() -> str:
     return "🔁 Ordine fallback: " + " → ".join(_provider_label(n) for n in PROVIDER_ORDER)
+
+
+def _provider_config(name: str) -> tuple[str, str, str]:
+    """Returnează (model, status, fallback_modele) din configurația providerului.
+
+    Nicio cheie API nu e afișată: statusul se deduce doar din prezența cheii.
+    """
+    if name == "openrouter":
+        config = OpenRouterConfig.from_env(OPENROUTER_ENV)
+        status = "configurat" if config.api_key else "neconfigurat"
+        return config.model, status, ""
+    if name == "groq":
+        config = GroqConfig.from_env(GROQ_ENV)
+        status = "configurat" if config.api_key else "neconfigurat"
+        return config.model, status, ", ".join(DEFAULT_FALLBACK_MODELS)
+    return "", "necunoscut", ""
+
+
+def _config_section() -> list[str]:
+    lines: list[str] = ["📋 Modele configurate:"]
+    for name in PROVIDER_ORDER:
+        label = _provider_label(name)
+        model, status, fallback = _provider_config(name)
+        line = f"   • {label}: {model} — {status}"
+        if fallback:
+            line += f" (fallback: {fallback})"
+        lines.append(line)
+    return lines
 
 
 async def _probe_all(
@@ -73,6 +104,8 @@ async def _probe_all(
                 winner_text = (response.text or "").strip()
         else:
             lines.append(f"❌ {label}: eșec ({latency_ms} ms)")
+
+    lines.extend([""] + _config_section())
 
     lines.extend(["", "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse", f"   • Cooldown: {cooldown_seconds}s", f"   • Input max: {max_input_chars} caractere", "", "💬 Răspuns de test:"])
     if winner_text:
