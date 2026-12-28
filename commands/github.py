@@ -15,6 +15,7 @@ from commands.task import (
     TASK_TIMEOUT_SECONDS,
     build_task_prompt,
     find_cli,
+    kill_on_timeout,
     load_task_chain,
     run_kilo,
     run_opencode,
@@ -48,6 +49,7 @@ async def run_agy(
     binary = find_cli("agy")
     if not binary:
         return ProviderResponse(ok=False, error="agy nu este instalat")
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             binary,
@@ -60,11 +62,14 @@ async def run_agy(
             env=env if env is not None else task_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
+        await kill_on_timeout(proc)
         return ProviderResponse(ok=False, error="timeout", status_code=408)
     except OSError as exc:
+        await kill_on_timeout(proc)
         if logger is not None and secrets is not None:
             logger.error("Eroare la pornirea agy: %s", redact_exception(exc, secrets))
         return ProviderResponse(ok=False, error=friendly_error_message())

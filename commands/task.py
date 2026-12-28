@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import shutil
+import signal
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -106,6 +107,23 @@ def task_env() -> dict[str, str]:
     return env
 
 
+async def kill_on_timeout(proc: asyncio.subprocess.Process | None) -> None:
+    """Ucide procesul și grupul său la timeout, apoi îl așteaptă (#130)."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    try:
+        await proc.wait()
+    except ProcessLookupError:
+        pass
+
+
 async def run_agent(
     prompt: str,
     *,
@@ -120,6 +138,7 @@ async def run_agent(
     binary = finder()
     if not binary:
         return ProviderResponse(ok=False, error=f"{provider} nu este instalat")
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             binary, "run", "--auto", prompt,
@@ -127,9 +146,14 @@ async def run_agent(
             env=env if env is not None else task_env(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except (OSError, asyncio.TimeoutError):
+    except asyncio.TimeoutError:
+        await kill_on_timeout(proc)
+        return ProviderResponse(ok=False, error=friendly_error_message())
+    except OSError:
+        await kill_on_timeout(proc)
         return ProviderResponse(ok=False, error=friendly_error_message())
 
     raw = (stdout + stderr).decode("utf-8", "replace").strip()
