@@ -10,25 +10,19 @@ from __future__ import annotations
 
 import logging
 import time
-from pathlib import Path
 from typing import Awaitable, Callable
 
 from commands.dispatch import DispatchResult, dispatch_message
 from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from providers.fallback import PROVIDER_ORDER
-from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_DEFAULT_MODEL
-from providers.openrouter import DEFAULT_MODEL as OPENROUTER_DEFAULT_MODEL
-from security.env import read_env_values
+from providers.groq import DEFAULT_FALLBACK_MODELS, ENV_FILE as GROQ_ENV, GroqConfig
+from providers.openrouter import ENV_FILE as OPENROUTER_ENV, OpenRouterConfig
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
 FALLBACK_LABEL = {"openrouter": "OpenRouter", "groq": "Groq"}
 ProviderCall = Callable[[str], Awaitable[ProviderResponse]]
 ProviderCalls = dict[str, ProviderCall]
-
-ROOT_DIR = Path(__file__).resolve().parent.parent
-OPENROUTER_ENV = ROOT_DIR / "providers" / "openrouter.env"
-GROQ_ENV = ROOT_DIR / "providers" / "groq.env"
 
 
 def _provider_label(name: str) -> str:
@@ -40,24 +34,18 @@ def _fallback_order_line() -> str:
 
 
 def _provider_config(name: str) -> tuple[str, str, str]:
-    """Returnează (model_configurat, status, fallback_modele) pentru un provider.
+    """Returnează (model, status, fallback_modele) din configurația providerului.
 
-    Niciuna cheie API nu e citită afișată: statusul se deduce doar din
-    prezența cheii în fișierul de mediu.
+    Nicio cheie API nu e afișată: statusul se deduce doar din prezența cheii.
     """
     if name == "openrouter":
-        data = read_env_values(OPENROUTER_ENV)
-        model = data.get("OPENROUTER_MODEL") or OPENROUTER_DEFAULT_MODEL
-        configured = bool((data.get("OPENROUTER_API_KEY") or "").strip())
-        status = "configurat" if configured else "neconfigurat"
-        return model, status, ""
+        config = OpenRouterConfig.from_env(OPENROUTER_ENV)
+        status = "configurat" if config.api_key else "neconfigurat"
+        return config.model, status, ""
     if name == "groq":
-        data = read_env_values(GROQ_ENV)
-        model = data.get("GROQ_MODEL") or GROQ_DEFAULT_MODEL
-        configured = bool((data.get("GROQ_API_KEY") or "").strip())
-        status = "configurat" if configured else "neconfigurat"
-        fallback = ", ".join(DEFAULT_FALLBACK_MODELS)
-        return model, status, fallback
+        config = GroqConfig.from_env(GROQ_ENV)
+        status = "configurat" if config.api_key else "neconfigurat"
+        return config.model, status, ", ".join(DEFAULT_FALLBACK_MODELS)
     return "", "necunoscut", ""
 
 

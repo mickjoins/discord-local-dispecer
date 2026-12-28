@@ -14,12 +14,6 @@
 - Nu amestecăm în același branch schimbări nelegate de feature/issue (inclusiv actualizări de documentație sau reguli: branch dedicat).
 - `main` se actualizează doar prin merge de PR; nu facem push direct pe `main`.
 
-## Status issues și PR-uri
-
-- Fiecare issue la care se lucrează trebuie marcat **IN PROGRESS**, pentru a nu rămâna în `BACKLOG`.
-- Când se deschide PR-ul pentru acel issue, statusul trece la **IN REVIEW** și rămâne astfel până la închiderea PR-ului.
-- După ce PR-ul este închis/merge-at, issue-ul trece la **close**.
-
 ## Convenții de denumire
 
 - Feature: `feat/<descriere-scurta>` sau `feat/issue-<nr>-<descriere-scurta>`
