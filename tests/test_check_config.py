@@ -165,15 +165,8 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/groq.env.example" ]; then', installer)
         self.assertIn('if [ ! -f "$PROJECT_DIR/providers/openrouter.env.example" ]; then', installer)
         self.assertIn("MAX_INPUT_CHARS=8000", installer)
-        # Validatorul repo și cel generat de installer trebuie să coincidă.
-        self.assertEqual(CHECK_CONFIG.read_text(encoding="utf-8").strip(),
-                         self._extract_installer_check_config(installer).strip())
-
-    @staticmethod
-    def _extract_installer_check_config(installer: str) -> str:
-        start = 'cat << \'INNER\' > "$PROJECT_DIR/tests/check_config.py"\n'
-        end = "\nINNER\nfi"
-        return installer.split(start, 1)[1].split(end, 1)[0]
+        # Validatorul vine doar din repo; installer-ul nu mai generează/embed-uiește check_config.py.
+        self.assertNotIn('cat << \'INNER\' > "$PROJECT_DIR/tests/check_config.py"', installer)
 
 
 if __name__ == "__main__":
