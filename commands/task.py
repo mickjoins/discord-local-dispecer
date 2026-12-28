@@ -36,6 +36,8 @@ TASK_INSTRUCTIONS = (
     "  issue-comment --number <n> --body \"...\" [--repo owner/name]\n"
     "  commit-push --message \"...\" --path <fișier> [--path <fișier> ...]\n"
     "  pr-create --title \"...\" --body \"...\" [--base main] [--head <branch>]\n"
+    "  repo-clone --repo owner/name --dest <subfolder>\n"
+    "  repo-create --name <nume> [--private]\n"
     "Lucrează doar în directorul proiectului; nu afișa chei, tokeni sau alte secrete."
 )
 

@@ -185,7 +185,7 @@ Comenzile sunt înregistrate explicit în `build_command_registry()` din `discor
 
 Ordinea și activarea providerilor CLI se configurează opțional în `.env` prin `TASK_PROVIDERS=opencode,kilo` (#110) și se aplică atât lui `!task`, cât și lui `!github` (care adaugă `agy` ca fallback final): de exemplu `TASK_PROVIDERS=opencode` dezactivează fallback-ul la Kilo fără a-l dezinstala, iar `TASK_PROVIDERS=kilo,opencode` inversează ordinea. Numele necunoscute sunt ignorate; dacă nu rămâne niciun provider valid, se folosește defaultul `opencode,kilo`.
 
-OpenCode și Kilo pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push` și `pr-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
+OpenCode, Kilo și `agy` pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push`, `pr-create`, `repo-clone` (clonează un repo într-un subfolder al proiectului) și `repo-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
 
 Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 
