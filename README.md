@@ -90,6 +90,12 @@ Ambele directoare sunt adăugate în PATH pentru sesiunea curentă (installerii 
 
 Pentru OpenCode, installerul scrie `~/.config/opencode/opencode.jsonc` cu `"model": "opencode/big-pickle"` **doar dacă** fișierul lipsește sau nu are deja un `model` (configul existent nu e suprascris). Configul Kilo (`~/.config/kilo/kilo.jsonc`) nu e atins — Kilo vine cu modelul free implicit (`kilo-auto/free`). Verificare: `opencode --version`, `kilo --version`.
 
+### 🔐 Capabilitate `age` (#117)
+
+`install.sh` detectează `age` + `age-keygen` și, dacă lipsesc, le instalează automat **local** (fără `sudo`) în `~/.local/bin` din tarballul oficial pinned v1.4.0 cu verificare SHA256 (`https://age-encryption.org/install` e alternativa manuală). În `--non-interactive` instalarea e sărită, iar o eșuare nu blochează Discord Bridge.
+
+Agenții CLI au la dispoziție `python tools/age.py` (`keygen`, `pubkey`, `encrypt --recipient age1...`, `decrypt --identity <fișier> --out <fișier>`): cheile și fișierele decriptate rămân în `.age/` (gitignored, `0600`), sub rădăcina proiectului, compatibil cu `ProtectHome=read-only`; textul se citește de pe stdin, nu din argv. **Regulă: nu afișăm niciodată cheia privată, identitatea, credentialele sau plaintextul decriptat** în Discord, loguri sau mesaje de eroare (`AGE-SECRET-KEY-*` e redactat automat). Fiecare transfer își alege propriul protocol de handshake și durată de viață a cheilor per caz.
+
 ### Configurare manuală (dacă nu ai folosit promptul ghidat)
 
 Completează valorile în fișierele locale, folosind **exact** numele de variabile de mai jos:
@@ -185,7 +191,7 @@ Comenzile sunt înregistrate explicit în `build_command_registry()` din `discor
 
 Ordinea și activarea providerilor CLI se configurează opțional în `.env` prin `TASK_PROVIDERS=opencode,kilo` (#110) și se aplică atât lui `!task`, cât și lui `!github` (care adaugă `agy` ca fallback final): de exemplu `TASK_PROVIDERS=opencode` dezactivează fallback-ul la Kilo fără a-l dezinstala, iar `TASK_PROVIDERS=kilo,opencode` inversează ordinea. Numele necunoscute sunt ignorate; dacă nu rămâne niciun provider valid, se folosește defaultul `opencode,kilo`.
 
-OpenCode, Kilo și `agy` pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push`, `pr-create`, `repo-clone` (clonează un repo într-un subfolder al proiectului) și `repo-create` (doar la cerere explicită); comenzile folosesc `gh`/`git` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
+OpenCode, Kilo și `agy` pot apela `python tools/github.py` pentru `issue-create`, `issue-comment`, `commit-push`, `pr-create`, `repo-clone` (clonează un repo într-un subfolder al proiectului) și `repo-create` (doar la cerere explicită), plus `python tools/age.py` pentru mesaje securizate (doar la cerere explicită); comenzile folosesc `gh`/`git`/`age` cu argv validat, fără shell și cu ieșire redactată. Acceptă autentificarea `gh auth login` (device flow) din pașii de mai sus; cache-ul OpenCode/Kilo rămâne în folderul proiectului (`.opencode-cache/`, `.opencode-data/`), compatibil cu `ProtectHome=read-only`.
 
 Orice alt mesaj care începe cu `!` primește `⚠️ Comandă necunoscută: !<nume>. Folosește !help.`. Mesajele goale cu atașamente primesc un avertisment text-only.
 

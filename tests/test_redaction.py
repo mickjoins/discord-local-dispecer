@@ -49,6 +49,17 @@ class RedactionTests(unittest.TestCase):
         result = SecretRegistry().redact(f"{other_token} {other_key} {other_or_key}")
         self.assertEqual(result, f"{REDACTED} {REDACTED} {REDACTED}")
 
+    def test_age_identity_is_redacted(self) -> None:
+        # #117: cheia privată age (clasică X25519 sau PQ hibridă v1.4.0) nu trebuie
+        # să scape în loguri sau pe Discord.
+        for identity in (
+            "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+            "AGE-SECRET-KEY-PQ-1XXC4XS9DXHZ6TREKQTT3XECY8VNNU7GJ83C3Y49D0GZ3ZUME4JWS6QC3EF",
+        ):
+            result = SecretRegistry().redact(f"identitate: {identity}")
+            self.assertEqual(result, f"identitate: {REDACTED}")
+            self.assertNotIn("AGE-SECRET-KEY-", result)
+
     def test_registry_loads_from_env_files_without_logging_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             main_env = Path(tmp) / ".env"

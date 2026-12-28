@@ -23,7 +23,7 @@ trap cleanup_secrets EXIT INT TERM
 # Pattern-urile statice sunt date la sed; valorile exacte ale secretelor sunt
 # înlocuite DOAR în Bash, ca să nu ajungă niciodată în argv-ul unui proces copil.
 redact_stream() {
-    local static_expr='s/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/***[BLOCKED_CREDENTIAL]***/g; s/gsk_[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g; s/sk-or-v1-[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g'
+    local static_expr='s/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/***[BLOCKED_CREDENTIAL]***/g; s/gsk_[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g; s/sk-or-v1-[A-Za-z0-9_-]{20,}/***[BLOCKED_CREDENTIAL]***/g; s/AGE-SECRET-KEY-[0-9A-Za-z-]+/***[BLOCKED_CREDENTIAL]***/g'
     local line=""
     sed -E "$static_expr" | while IFS= read -r line || [ -n "$line" ]; do
         if [ -n "${_SECRET_DISCORD_TOKEN:-}" ]; then
@@ -489,6 +489,74 @@ ensure_kilo() {
 ensure_opencode
 ensure_kilo
 
+# 1d. age + age-keygen — transfer securizat de mesaje/credentiale (#117)
+AGE_VERSION="1.4.0"
+AGE_MANUAL_URL="https://age-encryption.org/install"
+ensure_age() {
+    export PATH="$HOME/.local/bin:$PATH"
+    if command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1; then
+        echo "✅ age + age-keygen sunt deja instalate ($(age --version 2>/dev/null | head -n 1 || true))."
+        return 0
+    fi
+    if [ "$NON_INTERACTIVE" -eq 1 ]; then
+        echo "⏭️  age/age-keygen lipsă; instalarea automată e sărită în modul --non-interactive."
+        echo "   Instalează manual: $AGE_MANUAL_URL"
+        return 0
+    fi
+    (
+        local os="" arch="" url="" expected="" tmp="" tmpdir="" check_cmd=""
+        os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        arch="$(uname -m)"
+        case "$os" in linux) os="linux" ;; darwin) os="darwin" ;; *) os="" ;; esac
+        case "$arch" in x86_64|amd64) arch="amd64" ;; aarch64|arm64) arch="arm64" ;; *) arch="" ;; esac
+        if [ -z "$os" ] || [ -z "$arch" ]; then
+            echo "⚠️  Arhitectură nesuportată pentru auto-instalarea age ($(uname -s)/$(uname -m)); Discord Bridge continuă fără el." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        case "${os}/${arch}" in
+            linux/arm64) expected="2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436" ;;
+            linux/amd64) expected="63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd" ;;
+            darwin/arm64) expected="4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876" ;;
+            darwin/amd64) expected="1e85787809b37cd1917f67029f47f47ee9c9940545beb1f60e08ee5feac3fade" ;;
+        esac
+        url="https://dl.filippo.io/age/v${AGE_VERSION}?for=${os}/${arch}"
+        tmp="$(mktemp)"
+        tmpdir="$(mktemp -d)"
+        trap 'rm -rf "$tmp" "$tmpdir"' EXIT
+
+        echo "📦 Instalare age v${AGE_VERSION} (${os}/${arch}) în $HOME/.local/bin..."
+        if ! curl -fsSL "$url" -o "$tmp" 2>&1 | redact_stream; then
+            echo "⚠️  Nu s-a putut descărca age v${AGE_VERSION}; Discord Bridge continuă fără el." >&2
+            echo "   Retry manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+            check_cmd="sha256sum -c"
+        elif command -v shasum >/dev/null 2>&1; then
+            check_cmd="shasum -a 256 -c"
+        else
+            echo "⚠️  Lipsesc sha256sum/shasum; nu pot verifica integritatea age; instalare anulată." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        if ! printf '%s  %s\n' "$expected" "$tmp" | $check_cmd - >/dev/null 2>&1; then
+            echo "⚠️  Verificarea SHA256 pentru age a eșuat; instalare anulată." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        if ! tar -xzf "$tmp" -C "$tmpdir" 2>&1 | redact_stream; then
+            echo "⚠️  Nu s-a putut extrage arhiva age; Discord Bridge continuă fără el." >&2
+            echo "   Manual: $AGE_MANUAL_URL" >&2
+            return 0
+        fi
+        install -m 755 "$tmpdir/age/age" "$HOME/.local/bin/age"
+        install -m 755 "$tmpdir/age/age-keygen" "$HOME/.local/bin/age-keygen"
+        echo "✅ age + age-keygen v${AGE_VERSION} instalate în $HOME/.local/bin."
+    )
+}
+ensure_age
+
 # 2. Creare arhitectură de foldere
 echo "📂 Creare structură de directoare..."
 mkdir -p "$PROJECT_DIR"/{commands,providers,security,tests,deploy}
@@ -508,6 +576,7 @@ workspace/
 .venv/
 .opencode-cache/
 .opencode-data/
+.age/
 uv.lock
 INNER
 fi

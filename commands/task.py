@@ -38,7 +38,12 @@ TASK_INSTRUCTIONS = (
     "  pr-create --title \"...\" --body \"...\" [--base main] [--head <branch>]\n"
     "  repo-clone --repo owner/name --dest <subfolder>\n"
     "  repo-create --name <nume> [--private]\n"
-    "Lucrează doar în directorul proiectului; nu afișa chei, tokeni sau alte secrete."
+    "Ai la dispoziție și `python tools/age.py` pentru mesaje/credentiale securizate "
+    "(doar la cerere explicită): keygen, pubkey, encrypt --recipient age1..., "
+    "decrypt --identity <fișier> --out <fișier>; textul se citește de pe stdin, "
+    "iar decriptarea se scrie în fișier, nu la stdout.\n"
+    "Lucrează doar în directorul proiectului; nu afișa chei private, identități, "
+    "plaintext decriptat, tokeni sau alte secrete."
 )
 
 TaskProvider = Callable[[str], Awaitable[ProviderResponse]]

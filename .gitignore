@@ -10,4 +10,5 @@ workspace/
 .venv/
 .opencode-cache/
 .opencode-data/
+.age/
 uv.lock
