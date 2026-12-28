@@ -1,6 +1,6 @@
 """Comanda `!task` (#107, #108): rulează promptul de pe Discord prin agenți CLI.
 
-Lanț de fallback la limită zilnică: OpenCode → Kilo (→ agy în #106).
+Lanț de fallback la limită zilnică: OpenCode → Kilo (`agy` e fallback final în `!github`, #109/#111).
 Tool-urile GitHub sunt expuse în `tools/github.py` și apelate de agent prin
 `python tools/github.py ...` (gh/git cu argv validat, fără shell).
 """
