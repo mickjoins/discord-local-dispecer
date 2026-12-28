@@ -270,8 +270,9 @@ assert_secrets_untracked
 
 # ── Selector de versiune (clean slate, distructiv) ─────────────────────────────
 switch_version() {
-    local target="$1" raw_base="https://raw.githubusercontent.com/peviitor-ro/discord-local-dispecer"
+    local target="$1"
     local src_base="https://codeload.github.com/peviitor-ro/discord-local-dispecer/tar.gz/refs/tags"
+    local src_main="https://codeload.github.com/peviitor-ro/discord-local-dispecer/tar.gz/refs/heads/main"
     local ref="" tag_files="install.sh README.md LICENSE" f="" tmpdir="" tree="" local_tag=0
 
     # Resolvează versiunea: tag local → git archive; altfel GitHub; latest → main (bootstrap)
@@ -291,7 +292,7 @@ switch_version() {
     if [ "$VERSION_YES" -eq 0 ] && [ "$INTERACTIVE" -eq 1 ]; then
         echo ""
         echo "⚠️  Se șterg TOATE fișierele locale, inclusiv .env și providers/groq.env."
-        echo "    Sursa: $ref ($raw_base/$ref/...). Nu se păstrează nimic din configurarea veche."
+        echo "    Sursa: arborele complet din $ref. Nu se păstrează nimic din configurarea veche."
         printf '🔐 Sigur? [y/N]: '
         if ! read -r confirm; then confirm=""; fi
         case "$confirm" in
@@ -304,10 +305,17 @@ switch_version() {
     tree="$tmpdir/tree"
     mkdir -p "$tree"
     if [ "$target" = "latest" ]; then
-        # latest: doar bootstrap-ul de pe main; installerul lui generează restul (neschimbat)
-        for f in $tag_files; do
-            curl -LsSf "$raw_base/$ref/$f" 2>&1 | redact_stream > "$tree/$f" || true
-        done
+        # latest: arborele complet de pe main (altfel installerul nu are codul sursă, #131)
+        curl -LsSf "$src_main" -o "$tmpdir/src.tar.gz" || {
+            echo "❌ Nu pot descărca arborele main." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+        tar -xzf "$tmpdir/src.tar.gz" -C "$tree" --strip-components=1 || {
+            echo "❌ Nu pot extrage arhiva main." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
     elif [ "$local_tag" -eq 1 ]; then
         # tag local: arborele complet, offline (install.sh-ul tag-ului are nevoie de codul sursă)
         git -C "$PROJECT_DIR" archive "$target" | tar -x -C "$tree" || {
@@ -707,7 +715,7 @@ touch "$PROJECT_DIR/security/__init__.py"
 
 # Modulele security/ și providers/*.py sunt sursa de adevăr din repo.
 # install.sh nu le suprascrie; verificăm doar prezența pe instalări incomplete.
-for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py providers/base.py providers/openrouter.py providers/fallback.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py; do
+for required in discord-agent.py security/config.py security/env.py security/allowlist.py security/redaction.py security/resource_guards.py providers/groq.py providers/base.py providers/openrouter.py providers/fallback.py commands/dispatch.py commands/__init__.py commands/registry.py commands/help.py commands/check.py commands/task.py commands/github.py commands/update_llms.py tools/__init__.py tools/github.py tools/age.py; do
     if [ ! -f "$PROJECT_DIR/$required" ]; then
         echo "⚠️  Lipsă: $required (repo incomplet). Re-clonează repository-ul sau restaurează fișierul."
     fi
