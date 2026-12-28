@@ -13,6 +13,7 @@
 - **Fiecare issue se repară pe branch-ul lui.**
 - Nu amestecăm în același branch schimbări nelegate de feature/issue (inclusiv actualizări de documentație sau reguli: branch dedicat).
 - `main` se actualizează doar prin merge de PR; nu facem push direct pe `main`.
+- **După merge-ul PR-ului, ștergem branch-ul** (`git branch -d <nume>` local; pe remote îl șterge GitHub automat). La următorul task pornim de la `origin/main` actualizat și cream un branch nou.
 
 ## Convenții de denumire
 
