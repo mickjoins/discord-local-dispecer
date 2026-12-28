@@ -28,6 +28,8 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("| `!check` |", README)
         self.assertIn("| `!update-llms` |", README)
         self.assertIn("| `!github <cerere>` |", README)
+        # #109/#111: fallback-ul agy e pe !github, nu o promisiune viitoare pe !task.
+        self.assertNotIn("`agy` va fi adăugat", README)
         self.assertIn(help_cmd.HELP_TITLE, README)
         self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", README)
         self.assertIn("✅ OpenRouter: OK (...)", README)
