@@ -26,6 +26,7 @@ class ReadmeDriftTests(unittest.TestCase):
     def test_commands_match_registered_metadata(self) -> None:
         self.assertIn("| `!help` |", README)
         self.assertIn("| `!check` |", README)
+        self.assertIn("| `!github <cerere>` |", README)
         self.assertIn(help_cmd.HELP_TITLE, README)
         self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", README)
         self.assertIn("✅ OpenRouter: OK (...)", README)

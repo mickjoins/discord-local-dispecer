@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import io
 import logging
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from commands.check import register as register_check
 from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
-from commands.github import register as register_github
+from commands.github import github_chain, register as register_github, run_agy, run_github_chain
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
@@ -47,8 +50,9 @@ class CommandRegistryTests(unittest.TestCase):
         self.assertIn("!help — list commands", descs)
 
 
-
 class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
+    """!github (#111): lanț configurat + agy, gărzi și redacție; fără subprocess/rețea."""
+
     def setUp(self) -> None:
         self.registry = CommandRegistry()
         self.secrets = SecretRegistry([FAKE_KEY, FAKE_TOKEN])
@@ -59,30 +63,104 @@ class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
         self.cooldown = Cooldown(0)
         self.limits = type("L", (), {"max_input_chars": 8000, "timeout_seconds": 25.0})()
 
-    def _register(self, dispatch=None):
-        kwargs = dict(logger=self.logger, secrets=self.secrets, cooldown=self.cooldown, limits=self.limits)
-        if dispatch is not None:
-            kwargs["dispatch"] = dispatch
-        register_github(self.registry, **kwargs)
+    def _register(self, *, provider_call=None, chain=None):
+        register_github(
+            self.registry,
+            role_text="Ești asistentul proiectului.",
+            provider_call=provider_call,
+            chain=chain,
+            cooldown=self.cooldown,
+            limits=self.limits,
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+        return self.registry.get("github")
 
     async def test_github_usage_when_empty(self) -> None:
-        self._register()
-        cmd = self.registry.get("github")
-        self.assertIsNotNone(cmd)
-        reply = await cmd.handler("!github")
-        self.assertIn("Folosire", reply)
+        cmd = self._register()
+        self.assertIn("Folosire", await cmd.handler("!github"))
 
-    async def test_github_missing_agy_returns_safe_message(self) -> None:
-        # dispatch calls our provider_call; we simulate missing agy via injected dispatch
-        async def fake_dispatch(prompt, *, provider_call, cooldown, max_input_chars, secrets, logger):
-            resp = await provider_call(prompt)
-            return type("R", (), {"replies": (resp.error or resp.text,), "cooldown_extend": None})()
-        self._register(dispatch=fake_dispatch)
-        # force shutil.which to return None for this test
-        from unittest.mock import patch
-        with patch("commands.github.shutil.which", return_value=None):
-            reply = await self.registry.get("github").handler("!github clone repo")
-        self.assertIn("nu este instalat", reply)
+    async def test_github_no_cli_installed(self) -> None:
+        cmd = self._register()
+        with patch("commands.github.find_cli", return_value=None):
+            reply = await cmd.handler("!github clone repo X")
+        self.assertIn("Niciun CLI configurat", reply)
+
+    async def test_github_builds_prompt_and_redacts_output(self) -> None:
+        prompts: list[str] = []
+
+        async def fake_provider(prompt: str) -> ProviderResponse:
+            prompts.append(prompt)
+            return ProviderResponse(ok=True, text=f"clone ok cu {FAKE_KEY}", provider="agy")
+
+        cmd = self._register(provider_call=fake_provider, chain=("agy",))
+        reply = await cmd.handler("!github clone repo X")
+        self.assertIn("Ești asistentul proiectului.", prompts[0])
+        self.assertIn("tools/github.py", prompts[0])
+        self.assertIn("Cerere: clone repo X", prompts[0])
+        self.assertNotIn(FAKE_KEY, reply)
+        self.assertIn(REDACTED, reply)
+
+    async def test_run_github_chain_falls_back_on_rate_limit_and_missing_cli(self) -> None:
+        tried: list[str] = []
+
+        async def fake_opencode(prompt: str, **kwargs) -> ProviderResponse:
+            tried.append("opencode")
+            return ProviderResponse(ok=False, error="rate-limit", status_code=429)
+
+        async def fake_kilo(prompt: str, **kwargs) -> ProviderResponse:
+            tried.append("kilo")
+            return ProviderResponse(ok=False, error="kilo nu este instalat")
+
+        async def fake_agy(prompt: str, **kwargs) -> ProviderResponse:
+            tried.append("agy")
+            return ProviderResponse(ok=True, text="PR creat", provider="agy")
+
+        with patch.dict(
+            "commands.github.GITHUB_RUNNERS",
+            {"opencode": fake_opencode, "kilo": fake_kilo, "agy": fake_agy},
+        ):
+            result = await run_github_chain("clone repo X", chain=("opencode", "kilo", "agy"))
+        self.assertEqual(tried, ["opencode", "kilo", "agy"])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "agy")
+
+    async def test_run_github_chain_all_rate_limited_returns_429(self) -> None:
+        async def limited(prompt: str, **kwargs) -> ProviderResponse:
+            return ProviderResponse(ok=False, error="rate-limit", status_code=429)
+
+        with patch.dict("commands.github.GITHUB_RUNNERS", {"opencode": limited, "agy": limited}):
+            result = await run_github_chain("clone repo X", chain=("opencode", "agy"))
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 429)
+
+    async def test_run_agy_redacts_output(self) -> None:
+        class FakeProc:
+            returncode = 0
+
+            async def communicate(self):
+                return (f"gata {FAKE_KEY}".encode(), b"")
+
+        async def fake_create_subprocess_exec(*args, **kwargs):
+            self.assertEqual(args[1:3], ("-p", "clone repo X" + " Execute directly without asking for confirmation."))
+            self.assertIn("--mode", args)
+            self.assertIn("auto", args)
+            return FakeProc()
+
+        with patch("commands.github.find_cli", return_value="/usr/local/bin/agy"), patch(
+            "commands.github.asyncio.create_subprocess_exec", side_effect=fake_create_subprocess_exec
+        ):
+            result = await run_agy("clone repo X", secrets=self.secrets)
+        self.assertTrue(result.ok)
+        self.assertNotIn(FAKE_KEY, result.text)
+        self.assertIn(REDACTED, result.text)
+
+    def test_github_chain_respects_configured_providers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("TASK_PROVIDERS=kilo,agy\n", encoding="utf-8")
+            self.assertEqual(github_chain(env), ("kilo", "agy"))
+
 
 class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

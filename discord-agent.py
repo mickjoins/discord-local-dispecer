@@ -72,7 +72,14 @@ def build_command_registry(
     """Construiește registry-ul de comenzi cu !help, !check, !task și !github (#107, #111)."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
-    register_github(registry, logger=logger, secrets=secrets, cooldown=cooldown, limits=limits)
+    register_github(
+        registry,
+        role_text=role_text,
+        logger=logger,
+        secrets=secrets,
+        cooldown=cooldown,
+        limits=limits,
+    )
     register_check(
         registry,
         provider_calls={
