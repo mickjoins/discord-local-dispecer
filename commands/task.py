@@ -80,10 +80,17 @@ def find_kilo() -> str | None:
     return find_cli("kilo")
 
 
-def build_task_prompt(user_prompt: str, role_text: str = "", max_input_chars: int = 8000) -> str:
-    """Asamblează rolul + instrucțiunile tool-urilor + cererea (trunchiată)."""
+def build_task_prompt(
+    user_prompt: str,
+    role_text: str = "",
+    max_input_chars: int = 8000,
+    secrets: SecretRegistry | None = None,
+) -> str:
+    """Asamblează rolul (redactat, #129) + instrucțiunile + cererea (trunchiată)."""
     prompt, _ = truncate_input(user_prompt.strip(), max_input_chars)
-    parts = [part.strip() for part in (role_text, TASK_INSTRUCTIONS) if part and part.strip()]
+    registry = secrets or SecretRegistry()
+    safe_role = registry.redact(role_text.strip()) if role_text else ""
+    parts = [part.strip() for part in (safe_role, TASK_INSTRUCTIONS) if part and part.strip()]
     parts.append(f"Cerere: {prompt}")
     return "\n\n".join(parts)
 
@@ -208,7 +215,7 @@ def register(
             return "⚠️ Folosește `!task <cerere>`, ex: `!task creează un issue pentru bugul X`."
 
         async def task_provider(raw_prompt: str) -> ProviderResponse:
-            built = build_task_prompt(raw_prompt, role_text, limits.max_input_chars)
+            built = build_task_prompt(raw_prompt, role_text, limits.max_input_chars, secrets=secrets)
             return await call(built)
 
         result = await dispatch(

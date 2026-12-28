@@ -21,8 +21,15 @@ _DISCORD_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-
 _GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]{20,}")
 _OPENROUTER_KEY_RE = re.compile(r"sk-or-v1-[A-Za-z0-9_-]{20,}")
 _AGE_SECRET_KEY_RE = re.compile(r"AGE-SECRET-KEY-[0-9A-Za-z-]+")
+_GITHUB_TOKEN_RE = re.compile(r"(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 
-_ENV_KEYS = ("DISCORD_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY")
+_ENV_KEYS = (
+    "DISCORD_TOKEN",
+    "GROQ_API_KEY",
+    "OPENROUTER_API_KEY",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+)
 
 
 class SecretRegistry:
@@ -54,6 +61,7 @@ class SecretRegistry:
         value = _GROQ_KEY_RE.sub(REDACTED, value)
         value = _OPENROUTER_KEY_RE.sub(REDACTED, value)
         value = _AGE_SECRET_KEY_RE.sub(REDACTED, value)
+        value = _GITHUB_TOKEN_RE.sub(REDACTED, value)
         return value
 
     def redact_exception(self, exc: BaseException) -> str:

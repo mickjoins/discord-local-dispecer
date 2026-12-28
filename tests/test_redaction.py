@@ -49,6 +49,26 @@ class RedactionTests(unittest.TestCase):
         result = SecretRegistry().redact(f"{other_token} {other_key} {other_or_key}")
         self.assertEqual(result, f"{REDACTED} {REDACTED} {REDACTED}")
 
+    def test_github_tokens_are_redacted(self) -> None:
+        # #129: tokeni GitHub (CLI / gh auth) nu trebuie să ajungă pe Discord sau în loguri.
+        for token in (
+            "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+            "gho_0123456789abcdefghijklmnopqrstuvwxyz",
+            "ghu_0123456789abcdefghijklmnopqrstuvwxyz",
+            "ghs_0123456789abcdefghijklmnopqrstuvwxyz",
+            "ghr_0123456789abcdefghijklmnopqrstuvwxyz",
+            "github_pat_11ABCDEFG0123456789abcdefghijklmnopqrstuvwxyz",
+        ):
+            with self.subTest(token=token[:12]):
+                self.assertEqual(SecretRegistry().redact(f"Bearer {token}"), f"Bearer {REDACTED}")
+
+    def test_github_env_tokens_are_loaded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("GH_TOKEN=ghp_customsecret123456789012345678\n", encoding="utf-8")
+            registry = SecretRegistry.from_env(env)
+            self.assertEqual(registry.redact("token: ghp_customsecret123456789012345678"), f"token: {REDACTED}")
+
     def test_age_identity_is_redacted(self) -> None:
         # #117: cheia privată age (clasică X25519 sau PQ hibridă v1.4.0) nu trebuie
         # să scape în loguri sau pe Discord.
