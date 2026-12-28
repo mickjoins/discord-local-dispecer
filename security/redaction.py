@@ -88,7 +88,10 @@ def _sanitize_value(registry: SecretRegistry, value: object) -> object:
         return {k: _sanitize_value(registry, v) for k, v in value.items()}
     if isinstance(value, (tuple, list)):
         return type(value)(_sanitize_value(registry, v) for v in value)
-    return value
+    # Obiecte arbitrare: redactează reprezentarea textuală (păstrează int/float/bool pentru %d/%f).
+    if isinstance(value, (int, float, bool)):
+        return value
+    return registry.redact(value)
 
 
 def sanitize_record(record: logging.LogRecord, registry: SecretRegistry) -> logging.LogRecord:
@@ -107,6 +110,9 @@ def sanitize_record(record: logging.LogRecord, registry: SecretRegistry) -> logg
         record.exc_text = logging.Formatter().formatException(record.exc_info)
     if record.exc_text:
         record.exc_text = registry.redact(record.exc_text)
+    # Evită scurgerea mesajului brut al excepției prin traceback formatat ulterior.
+    if record.exc_info is not None:
+        record.exc_info = None
     if record.stack_info:
         record.stack_info = registry.redact(record.stack_info)
     return record
