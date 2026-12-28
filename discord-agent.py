@@ -30,6 +30,7 @@ from commands.help import register as register_help
 from commands.github import register as register_github
 from commands.registry import Command, CommandRegistry
 from commands.task import register as register_task
+from commands.update_llms import register as register_update_llms
 from providers.base import ProviderResponse
 from providers.fallback import generate as fallback_generate, close_clients
 from providers.groq import generate as groq_generate
@@ -69,7 +70,7 @@ def build_command_registry(
     cooldown: Cooldown,
     provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> CommandRegistry:
-    """Construiește registry-ul de comenzi cu !help, !check, !task și !github (#107, #111)."""
+    """Construiește registry-ul cu !help, !check, !task, !github și !update-llms (#105, #107, #111)."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
     register_github(
@@ -96,6 +97,13 @@ def build_command_registry(
     register_task(
         registry,
         role_text=role_text,
+        cooldown=cooldown,
+        limits=limits,
+        secrets=secrets,
+        logger=logger,
+    )
+    register_update_llms(
+        registry,
         cooldown=cooldown,
         limits=limits,
         secrets=secrets,
