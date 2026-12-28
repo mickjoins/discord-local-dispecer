@@ -8,6 +8,7 @@ redacție și paginare). Mesajele normale nu se schimbă.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Awaitable, Callable
@@ -22,6 +23,7 @@ from providers.openrouter import (
     ENV_FILE as OPENROUTER_ENV,
     OpenRouterConfig,
 )
+from security.resource_guards import TIMEOUT_MESSAGE
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
 FALLBACK_LABEL = {"openrouter": "OpenRouter", "groq": "Groq"}
@@ -87,7 +89,11 @@ async def _probe_all(
             )
         else:
             try:
-                response = await call(prompt)
+                response = await asyncio.wait_for(call(prompt), timeout=timeout_seconds)
+            except asyncio.TimeoutError:
+                response = ProviderResponse(
+                    ok=False, error=TIMEOUT_MESSAGE, status_code=408, provider=name
+                )
             except Exception:
                 response = ProviderResponse(ok=False, provider=name)
         latency_ms = int((time.monotonic() - start) * 1000)

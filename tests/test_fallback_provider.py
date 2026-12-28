@@ -104,6 +104,21 @@ class FallbackProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.error, PROVIDER_NOT_CONFIGURED_MESSAGE)
 
+    async def test_global_budget_cuts_long_fallback_chain(self) -> None:
+        import asyncio
+
+        async def slow_call(prompt: str, system_prompt: str | None = None) -> ProviderResponse:
+            await asyncio.sleep(0.3)
+            return ProviderResponse(ok=False, error="eroare", status_code=503, provider="openrouter")
+
+        with patch("providers.fallback.openrouter.generate", slow_call), patch(
+            "providers.fallback.groq.generate", slow_call
+        ):
+            result = await fallback.generate("salut", budget_seconds=0.05)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, TIMEOUT_MESSAGE)
+        self.assertEqual(result.status_code, 408)
+
     async def test_close_clients_closes_both_providers(self) -> None:
         with patch("providers.fallback.openrouter.close_client") as or_close, patch(
             "providers.fallback.groq.close_client"

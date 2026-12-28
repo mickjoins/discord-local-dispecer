@@ -33,6 +33,7 @@ from commands.task import register as register_task
 from commands.update_llms import register as register_update_llms
 from providers.base import ProviderResponse
 from providers.fallback import generate as fallback_generate, close_clients
+from providers import groq, openrouter
 from providers.groq import generate as groq_generate
 from providers.openrouter import generate as openrouter_generate
 from security.allowlist import Allowlist, is_addressed_to_bot, is_message_allowed, load_allowlist
@@ -83,9 +84,10 @@ def build_command_registry(
     )
     register_check(
         registry,
+        # !check sondează doar modelul configurat (fără coada completă, #132).
         provider_calls={
-            "openrouter": openrouter_generate,
-            "groq": groq_generate,
+            "openrouter": lambda prompt: openrouter.get_provider().generate(prompt),
+            "groq": lambda prompt: groq.get_provider().generate(prompt),
         },
         cooldown=cooldown,
         cooldown_seconds=limits.cooldown_seconds,

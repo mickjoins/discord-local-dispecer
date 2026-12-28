@@ -8,15 +8,20 @@ trec la următorul provider. Erorile 400/401/403 duc și ele la fallback
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from providers import groq, openrouter
+from security.config import DEFAULT_TIMEOUT_SECONDS
+from security.resource_guards import TIMEOUT_MESSAGE
 
 logger = logging.getLogger("discord_bridge.providers.fallback")
 
 # Ordinea explicită de activare (#63): OpenRouter, apoi Groq.
 PROVIDER_ORDER: tuple[str, ...] = ("openrouter", "groq")
+# Buget global pentru tot lanțul (cozi de modele incluse, #132).
+FALLBACK_BUDGET_SECONDS = max(2 * DEFAULT_TIMEOUT_SECONDS, 30)
 
 
 async def _call(name: str, prompt: str) -> ProviderResponse:
@@ -27,7 +32,16 @@ async def _call(name: str, prompt: str) -> ProviderResponse:
     return ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=name)
 
 
-async def generate(prompt: str) -> ProviderResponse:
+async def generate(prompt: str, *, budget_seconds: float = FALLBACK_BUDGET_SECONDS) -> ProviderResponse:
+    """Rulează lanțul OpenRouter → Groq sub un deadline global (#132)."""
+    try:
+        return await asyncio.wait_for(_generate(prompt), timeout=budget_seconds)
+    except asyncio.TimeoutError:
+        logger.warning("Buget global de %ss depășit pe lanțul LLM.", budget_seconds)
+        return ProviderResponse(ok=False, error=TIMEOUT_MESSAGE, status_code=408, provider="fallback")
+
+
+async def _generate(prompt: str) -> ProviderResponse:
     last: ProviderResponse | None = None
     saw_configured = False
     for name in PROVIDER_ORDER:
