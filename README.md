@@ -5,7 +5,7 @@ Agent/dispecer AI ușor pentru **Raspberry Pi**, care conectează un canal priva
 - **Text-only**, fără atașamente sau slash commands.
 - **Allowlist strict**: răspunde unui singur utilizator, într-un singur canal, fără privilegii pe server.
 - **Secrete locale**, redactate în loguri și în mesajele Discord.
-- **Fallback automat**: OpenRouter → GroqCloud, iar în cadrul Groq o coadă de modele free.
+- **Fallback automat**: OpenRouter → GroqCloud, cu coadă de modele free în cadrul ambilor provideri.
 
 ---
 
@@ -134,10 +134,10 @@ Validează apoi: `uv run tests/check_config.py`. Validatorul cere **cel puțin u
 
 Ordinea este **explicită** în `providers/fallback.py` (`PROVIDER_ORDER = ("openrouter", "groq")`), fără auto-discovery:
 
-1. **OpenRouter** (`https://openrouter.ai/api/v1/chat/completions`) — cheia `OPENROUTER_API_KEY`, modelul implicit `openrouter/free` (router care alege automat un model gratuit disponibil). Îl poți schimba în `OPENROUTER_MODEL` cu orice ID din catalog (ex. `google/gemini-2.5-flash:free`).
+1. **OpenRouter** (`https://openrouter.ai/api/v1/chat/completions`) — cheia `OPENROUTER_API_KEY`, modelul implicit `openrouter/free` (router care alege automat un model gratuit disponibil). Îl poți schimba în `OPENROUTER_MODEL` cu orice ID din catalog (ex. `google/gemini-2.5-flash:free`). Pe erori retryable se parcurge coada `DEFAULT_FREE_MODELS` din `providers/openrouter.py`: `openrouter/free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3.5-lightning:free`, `liquid/lfm-3-1.7b:free` (#102).
 2. **GroqCloud** (`https://api.groq.com/openai/v1/chat/completions`) — cheia `GROQ_API_KEY`, modelul `GROQ_MODEL` (`openai/gpt-oss-120b`), apoi coada `DEFAULT_FALLBACK_MODELS` din `providers/groq.py`: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`.
 
-Se face fallback automat când OpenRouter nu are cheie, nu răspunde (timeout / eroare de rețea), răspunde cu `HTTP 429`, `401/403`, `408` sau `5xx`. În cadrul Groq nu se schimbă modelul pe `400/401/403` (eroare de cheie/cerere, nu de disponibilitate). Pe Discord ajung doar mesaje sigure (`SAFE_ERROR_MESSAGES`), niciodată body-ul HTTP sau stack trace-ul.
+Se face fallback automat când OpenRouter nu are cheie, nu răspunde (timeout / eroare de rețea), răspunde cu `HTTP 429`, `401/403`, `408` sau `5xx`. În cadrul ambilor provideri nu se schimbă modelul pe `400/401/403` (eroare de cheie/cerere, nu de disponibilitate); `404`/`429`/`5xx`/timeout trec la următorul model din coadă. Pe Discord ajung doar mesaje sigure (`SAFE_ERROR_MESSAGES`), niciodată body-ul HTTP sau stack trace-ul.
 
 > Modelele Groq sunt retrase periodic ([deprecieri](https://console.groq.com/docs/deprecations)); de exemplu `llama-3.3-70b-versatile` a fost dezactivat pentru conturile free/developer la 16.08.2026. Dacă vezi `HTTP 404`, actualizează `GROQ_MODEL`.
 

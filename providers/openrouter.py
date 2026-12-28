@@ -60,6 +60,14 @@ ENV_FILE = Path(__file__).resolve().parent / "openrouter.env"
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openrouter/free"
+# #102: coadă de modele free (call-uri live 200 pe 27.12.2026); se încearcă
+# în ordine pe erori retryable (429/404/5xx/timeout), apoi fallback la Groq.
+DEFAULT_FREE_MODELS: tuple[str, ...] = (
+    "openrouter/free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "liquid/lfm-3-1.7b:free",
+)
 
 
 @dataclass(frozen=True)
@@ -115,6 +123,13 @@ class OpenRouterProvider:
         if self._owns_client and self._client is not None:
             await self._client.aclose()
             self._client = None
+
+    def _model_candidates(self) -> list[str]:
+        out: list[str] = []
+        for name in (self.config.model, *DEFAULT_FREE_MODELS):
+            if name and name not in out:
+                out.append(name)
+        return out
 
     async def generate(self, prompt: str, *, model: str | None = None, system_prompt: str | None = None) -> ProviderResponse:
         """Trimite promptul către OpenRouter și întoarce un răspuns normalizat."""
@@ -178,6 +193,24 @@ class OpenRouterProvider:
 
         return ProviderResponse(ok=True, text=text, provider=PROVIDER_NAME, model=model_name)
 
+    async def generate_with_fallback(self, prompt: str) -> ProviderResponse:
+        """Încearcă modelul configurat, apoi coada de modele free (#102)."""
+        last: ProviderResponse | None = None
+        for model_name in self._model_candidates():
+            result = await self.generate(prompt, model=model_name)
+            if result.ok:
+                return result
+            last = result
+            # Nu fallback pe erori de auth/config/request (decizia e a utilizatorului).
+            if result.status_code in (400, 401, 403):
+                return result
+            logger.warning(
+                "OpenRouter fallback: modelul %s a eșuat (%s); încerc următorul.",
+                model_name,
+                result.status_code or "eroare",
+            )
+        return last or ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=PROVIDER_NAME)
+
 
 _shared_provider: OpenRouterProvider | None = None
 
@@ -190,7 +223,10 @@ def get_provider() -> OpenRouterProvider:
 
 
 async def generate(prompt: str, system_prompt: str | None = None) -> ProviderResponse:
-    return await get_provider().generate(prompt, system_prompt=system_prompt)
+    provider = get_provider()
+    if system_prompt is not None:
+        return await provider.generate(prompt, system_prompt=system_prompt)
+    return await provider.generate_with_fallback(prompt)
 
 
 async def close_client() -> None:

@@ -10,6 +10,7 @@ import httpx
 
 from providers.openrouter import (
     API_URL,
+    DEFAULT_FREE_MODELS,
     DEFAULT_MODEL,
     OpenRouterConfig,
     OpenRouterProvider,
@@ -150,6 +151,48 @@ class OpenRouterProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cfg.max_input_chars, 1234)
         self.assertEqual(cfg.max_output_tokens, 256)
         self.assertEqual(cfg.timeout_seconds, 12.0)
+
+    async def test_model_queue_falls_back_on_429_and_404_in_order(self) -> None:
+        models: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            models.append(body["model"])
+            if len(models) == 1:
+                return httpx.Response(429, headers={"retry-after": "1"})
+            if len(models) == 2:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+        provider = self._provider(handler)
+        result = await provider.generate_with_fallback("test")
+        await provider.aclose()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.text, "ok")
+        self.assertEqual(result.model, DEFAULT_FREE_MODELS[2])
+        self.assertEqual(models, list(DEFAULT_FREE_MODELS[:3]))
+
+    async def test_model_queue_does_not_retry_on_auth_error(self) -> None:
+        models: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            models.append(json.loads(request.content)["model"])
+            return httpx.Response(401, text=f"Invalid key {FAKE_KEY}")
+
+        provider = self._provider(handler)
+        result = await provider.generate_with_fallback("test")
+        await provider.aclose()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 401)
+        self.assertEqual(models, [DEFAULT_MODEL])
+
+    def test_model_candidates_puts_configured_model_first(self) -> None:
+        cfg = OpenRouterConfig(api_key=FAKE_KEY, model=DEFAULT_FREE_MODELS[1])
+        provider = OpenRouterProvider(cfg, client=httpx.AsyncClient())
+        candidates = provider._model_candidates()
+        self.assertEqual(candidates[0], DEFAULT_FREE_MODELS[1])
+        self.assertEqual(candidates[1], DEFAULT_MODEL)
+        self.assertEqual(len(candidates), len(DEFAULT_FREE_MODELS))
 
     def test_contract_is_shared_with_groq(self) -> None:
         from providers.base import ProviderResponse as BaseResponse
