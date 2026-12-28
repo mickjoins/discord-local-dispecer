@@ -8,7 +8,9 @@ redacție, paginare), iar accesul e limitat de allowlist-ul de la intrare.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import tempfile
 from pathlib import Path
 
 import httpx
@@ -72,18 +74,41 @@ def update_model_in_env(env_path: Path, model_key: str, new_model: str) -> bool:
     """Înlocuiește doar linia modelului; păstrează cheile și restul fișierului intacte."""
     if not MODEL_ID_RE.fullmatch(new_model):
         return False
-    lines = env_path.read_text(encoding="utf-8").splitlines()
+    raw = env_path.read_text(encoding="utf-8")
+    had_trailing_newline = raw.endswith("\n")
+    lines = raw.splitlines(keepends=True)
     prefix = f"{model_key}="
+    export_prefix = f"export {prefix}"
     replaced = False
-    for index, line in enumerate(lines):
+    new_lines = []
+    for line in lines:
         stripped = line.strip()
-        if stripped.startswith(prefix) or stripped.startswith(f"export {prefix}"):
-            lines[index] = f"{model_key}={new_model}"
+        if stripped.startswith(prefix) or stripped.startswith(export_prefix):
+            ending = "\n" if line.endswith("\n") else ""
+            new_lines.append(f"{model_key}={new_model}" + ending)
             replaced = True
-            break
+        else:
+            new_lines.append(line)
     if not replaced:
-        lines.append(f"{model_key}={new_model}")
-    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if new_lines and not new_lines[-1].endswith("\n"):
+            new_lines[-1] += "\n"
+        new_lines.append(f"{model_key}={new_model}\n")
+    content = "".join(new_lines)
+    if not content.endswith("\n"):
+        content += "\n"
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=str(env_path.parent), prefix=f".{env_path.name}.")
+    try:
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, env_path)
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
     return True
 
 
