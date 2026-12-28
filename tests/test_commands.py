@@ -8,6 +8,7 @@ import unittest
 
 from commands.check import register as register_check
 from commands.dispatch import DISCORD_MAX_CHARS, split_for_discord
+from commands.github import register as register_github
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
@@ -45,6 +46,43 @@ class CommandRegistryTests(unittest.TestCase):
         self.assertIn("!check — health check", descs)
         self.assertIn("!help — list commands", descs)
 
+
+
+class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.registry = CommandRegistry()
+        self.secrets = SecretRegistry([FAKE_KEY, FAKE_TOKEN])
+        self.logger = logging.getLogger("test_github_command")
+        self.logger.handlers.clear()
+        self.logger.addHandler(logging.StreamHandler(io.StringIO()))
+        self.logger.propagate = False
+        self.cooldown = Cooldown(0)
+        self.limits = type("L", (), {"max_input_chars": 8000, "timeout_seconds": 25.0})()
+
+    def _register(self, dispatch=None):
+        kwargs = dict(logger=self.logger, secrets=self.secrets, cooldown=self.cooldown, limits=self.limits)
+        if dispatch is not None:
+            kwargs["dispatch"] = dispatch
+        register_github(self.registry, **kwargs)
+
+    async def test_github_usage_when_empty(self) -> None:
+        self._register()
+        cmd = self.registry.get("github")
+        self.assertIsNotNone(cmd)
+        reply = await cmd.handler("!github")
+        self.assertIn("Folosire", reply)
+
+    async def test_github_missing_agy_returns_safe_message(self) -> None:
+        # dispatch calls our provider_call; we simulate missing agy via injected dispatch
+        async def fake_dispatch(prompt, *, provider_call, cooldown, max_input_chars, secrets, logger):
+            resp = await provider_call(prompt)
+            return type("R", (), {"replies": (resp.error or resp.text,), "cooldown_extend": None})()
+        self._register(dispatch=fake_dispatch)
+        # force shutil.which to return None for this test
+        from unittest.mock import patch
+        with patch("commands.github.shutil.which", return_value=None):
+            reply = await self.registry.get("github").handler("!github clone repo")
+        self.assertIn("nu este instalat", reply)
 
 class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

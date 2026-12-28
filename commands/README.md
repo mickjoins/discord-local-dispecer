@@ -11,6 +11,7 @@ Pachetul `commands/` conține logica de **interpretare, verificare și distribui
 | `help.py` | `register_help()`: comanda `!help` — listează comenzile active și rolul agentului din `rol_agent.info`, cu redactarea secretelor. |
 | `check.py` | `register_check()`: comanda `!check` — health-check real prin lanțul de fallback OpenRouter → Groq. Afișează `🔁 Ordine fallback: ...` (din `PROVIDER_ORDER`), starea și latența fiecărui provider (`✅ <provider>: OK (...)`, `❌ <provider>: eșec (...)`), modelul câștigător, gărzi active și răspuns de test. Rulează **prin `dispatch_message`** cu `provider_calls` injectat (#37, #97), fără gărzi duplică și cu un singur apel de dispecere (o singură cooldown, redacție și paginare). |
 | `task.py` | `register_task()`: comanda `!task <cerere>` — rulează promptul prin `opencode run --auto`, cu fallback automat la `kilo run --auto` la limită zilnică sau CLI lipsă (#107, #108; `agy` urmează în #106), folosind rolul din `rol_agent.info` + instrucțiunile tool-urilor din `tools/github.py`. Ordinea/activarea providerilor vine din `TASK_PROVIDERS` (`.env`, #110). Trecând prin `dispatch_message`, primește aceleași gărzi; dacă tot lanțul e limitat, întoarce `429` → mesaj sigur. `provider_call` e injectabil, deci testabil fără subprocess real. |
+| `github.py` | `register_github()`: comanda `!github <prompt>` — rulează promptul prin `agy` (Antigravity CLI) pe pi4 pentru operațiuni GitHub (#111). Verifică prezența CLI, rulează cu timeout, redactează outputul și nu expune erori brute. |
 | `__init__.py` | Marchează pachetul Python. |
 
 ## La ce e bun
@@ -42,6 +43,7 @@ Defaulturile și limitele sunt definite într-un singur loc: `security/config.py
 register_help(registry, role_text, secrets=secrets)
 register_check(registry, provider_calls={"openrouter": openrouter_generate, "groq": groq_generate}, cooldown=cooldown, ...)
 register_task(registry, role_text=role_text, cooldown=cooldown, limits=limits, secrets=secrets, logger=logger)
+register_github(registry, logger=logger, secrets=secrets)
 # aici se adaugă și comanda nouă: register_my_command(registry, ...)
 ```
 

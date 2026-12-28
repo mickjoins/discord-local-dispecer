@@ -69,10 +69,10 @@ def build_command_registry(
     cooldown: Cooldown,
     provider_call: Callable[[str], Awaitable[ProviderResponse]] = fallback_generate,
 ) -> CommandRegistry:
-    """Construiește registry-ul de comenzi cu !help, !check și !task (#107)."""
+    """Construiește registry-ul de comenzi cu !help, !check, !task și !github (#107, #111)."""
     registry = CommandRegistry()
     register_help(registry, role_text, secrets=secrets)
-    register_github(registry, logger=logger)
+    register_github(registry, logger=logger, secrets=secrets, cooldown=cooldown, limits=limits)
     register_check(
         registry,
         provider_calls={
