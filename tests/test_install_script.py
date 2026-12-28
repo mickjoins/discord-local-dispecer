@@ -70,6 +70,20 @@ class InstallScriptTests(unittest.TestCase):
         # Installerul e rulat pentru toate țintele, nu doar pentru latest (#43).
         self.assertNotIn('if [ "$target" = "latest" ]; then\n        echo "🔄 Rulare automată', content)
 
+    def test_version_switch_latest_fetches_full_tree(self) -> None:
+        # #131: --version=latest trebuie să aducă arborele complet de pe main,
+        # nu doar install.sh/README.md/LICENSE.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        fn = content.split("switch_version() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("codeload.github.com/peviitor-ro/discord-local-dispecer/tar.gz/refs/heads/main", fn)
+        self.assertIn('tar -xzf "$tmpdir/src.tar.gz" -C "$tree" --strip-components=1', fn)
+        self.assertNotIn("raw.githubusercontent.com", fn)
+        for required in (
+            "commands/task.py", "commands/github.py", "commands/update_llms.py",
+            "tools/__init__.py", "tools/github.py", "tools/age.py",
+        ):
+            self.assertIn(required, content)
+
     def test_version_switch_accepts_any_semver_tag(self) -> None:
         # #84 + #99: acceptă atât vX.Y.Z (ex. v0.0.3), cât și vX.Y (ex. v0.1).
         content = INSTALL_SH.read_text(encoding="utf-8")
