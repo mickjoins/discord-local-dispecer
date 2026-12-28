@@ -1,13 +1,13 @@
 # 🔌 `providers/` — provideri LLM (OpenRouter + GroqCloud) și configurare
 
-Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **GroqCloud** (fallback). v0.0.3 introduce fallback-ul explicit `OpenRouter → Groq` (`providers/fallback.py`), iar în cadrul Groq o listă de modele free (`DEFAULT_FALLBACK_MODELS`).
+Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **GroqCloud** (fallback). v0.0.3 introduce fallback-ul explicit `OpenRouter → Groq` (`providers/fallback.py`), iar în cadrul fiecărui provider o coadă de modele free (`DEFAULT_FREE_MODELS` pentru OpenRouter, `DEFAULT_FALLBACK_MODELS` pentru Groq).
 
 ## Ce conține
 
 | Fișier | Rol | Urmărit de Git? |
 | --- | --- | --- |
 | `base.py` | `ProviderResponse` (contract comun, cu `provider`/`model`) și `load_system_prompt()`. | Da (sursă de adevăr) |
-| `openrouter.py` | `OpenRouterConfig.from_env()`, `OpenRouterProvider`, `generate()`, `API_URL`, `DEFAULT_MODEL` (`openrouter/free`). | Da |
+| `openrouter.py` | `OpenRouterConfig.from_env()`, `OpenRouterProvider`, `generate()`, `generate_with_fallback()` (#102), `API_URL`, `DEFAULT_MODEL` (`openrouter/free`), `DEFAULT_FREE_MODELS`. | Da |
 | `openrouter.env.example` / `openrouter.env` | Șablon / configurare locală (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`). | Da / **Nu** (secret) |
 | `groq.py` | `GroqConfig.from_env()`, `GroqProvider` (client `httpx.AsyncClient` partajat), `generate()`, `generate_with_fallback()` (#66), `DEFAULT_FALLBACK_MODELS`, `_cli()`. Re-exportă `ProviderResponse` din `base.py`. | Da (sursă de adevăr) |
 | `groq.env.example` / `groq.env` | Șablon / configurare locală (`GROQ_API_KEY`, `GROQ_MODEL`). | Da / **Nu** (secret) |
@@ -36,7 +36,7 @@ Folderul `providers/` conține integrarea cu **OpenRouter** (prioritar) și **Gr
 | Variabilă | Default | Rol |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | *(gol — opțional)* | Cheia OpenRouter; fără ea, fallback-ul sare la Groq. |
-| `OPENROUTER_MODEL` | `openrouter/free` | Router gratuit OpenRouter; poți specifica orice ID din catalog (`*:free`). |
+| `OPENROUTER_MODEL` | `openrouter/free` | Router gratuit OpenRouter; poți specifica orice ID din catalog (`*:free`). Pe erori retryable se încearcă apoi coada `DEFAULT_FREE_MODELS` din `openrouter.py`: `openrouter/free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`, `nvidia/nemotron-3.5-lightning:free`, `liquid/lfm-3-1.7b:free`. |
 | `GROQ_API_KEY` | *(gol — opțional dacă OpenRouter e configurat)* | Cheia API GroqCloud; fără ea, `generate()` întoarce `PROVIDER_NOT_CONFIGURED_MESSAGE` și fallback-ul sare la OpenRouter. |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | ID-ul modelului. Lista de fallback (`DEFAULT_FALLBACK_MODELS` în `groq.py`): `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`. Vezi [deprecierile Groq](https://console.groq.com/docs/deprecations) înainte de a-l schimba. |
 | `MAX_INPUT_CHARS` | `8000` | Limită de input; mesajele mai lungi sunt trunchiate cu avertisment. |

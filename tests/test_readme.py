@@ -9,7 +9,7 @@ from commands import help as help_cmd
 from commands import dispatch
 from providers import fallback
 from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_MODEL
-from providers.openrouter import DEFAULT_MODEL as OPENROUTER_MODEL
+from providers.openrouter import DEFAULT_FREE_MODELS, DEFAULT_MODEL as OPENROUTER_MODEL
 from security.resource_guards import RATE_LIMIT_MESSAGE, TIMEOUT_MESSAGE
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -38,7 +38,7 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn('PROVIDER_ORDER = ("openrouter", "groq")', README)
         self.assertIn(OPENROUTER_MODEL, README)
         self.assertIn(GROQ_MODEL, README)
-        for model in DEFAULT_FALLBACK_MODELS:
+        for model in (*DEFAULT_FREE_MODELS, *DEFAULT_FALLBACK_MODELS):
             self.assertIn(model, README)
         self.assertIn(RATE_LIMIT_MESSAGE, README)
         self.assertIn(TIMEOUT_MESSAGE, README)
