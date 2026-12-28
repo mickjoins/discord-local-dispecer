@@ -65,7 +65,7 @@ def _repo_args(repo: str | None) -> tuple[str, ...]:
     if not repo:
         return ()
     clean = repo.strip()
-    if "/" not in clean or any(ch.isspace() for ch in clean):
+    if not REPO_RE.fullmatch(clean) or ".." in clean or clean.startswith("-"):
         raise ValueError("repo trebuie să fie de forma owner/name.")
     return ("--repo", clean)
 
