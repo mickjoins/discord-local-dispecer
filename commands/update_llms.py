@@ -1,0 +1,187 @@
+"""Comanda `!update-llms` (#105): verifică modelele live și actualizează doar modelul din `.env`.
+
+Nu atinge niciodată cheile API sau alte linii din configurare; pe erori de
+catalog lasă fișierele intacte. Rulează prin `dispatch_message` (cooldown,
+redacție, paginare), iar accesul e limitat de allowlist-ul de la intrare.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+
+import httpx
+
+from commands.dispatch import dispatch_message
+from commands.registry import Command, CommandRegistry
+from providers.base import ProviderResponse
+from providers.groq import DEFAULT_FALLBACK_MODELS, ENV_FILE as GROQ_ENV
+from providers.openrouter import DEFAULT_FREE_MODELS, ENV_FILE as OPENROUTER_ENV
+from security.env import read_env_values
+from security.redaction import SecretRegistry, redact_exception
+
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+CATALOG_TIMEOUT_SECONDS = 10.0
+MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
+
+Catalog = list[dict]
+
+
+async def fetch_catalog(
+    url: str,
+    *,
+    api_key: str = "",
+    client: httpx.AsyncClient | None = None,
+    timeout: float = CATALOG_TIMEOUT_SECONDS,
+) -> Catalog | None:
+    """Returnează lista de modele din catalogul live, sau None dacă e indisponibil."""
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    owns_client = client is None
+    client = client or httpx.AsyncClient(timeout=timeout)
+    try:
+        response = await client.get(url, headers=headers)
+        if response.status_code != 200:
+            return None
+        data = response.json().get("data")
+        if not isinstance(data, list):
+            return None
+        return [item for item in data if isinstance(item, dict) and isinstance(item.get("id"), str)]
+    except Exception:
+        return None
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+def _choose_model(ids: Catalog, queue: tuple[str, ...], *, free_only: bool) -> str | None:
+    """Alege primul model din coada statică prezent în catalog, altfel primul valid."""
+    available = {item["id"] for item in ids}
+    for name in queue:
+        if name in available:
+            return name
+    for item in ids:
+        name = item["id"]
+        if not free_only or name.endswith(":free"):
+            return name
+    return None
+
+
+def update_model_in_env(env_path: Path, model_key: str, new_model: str) -> bool:
+    """Înlocuiește doar linia modelului; păstrează cheile și restul fișierului intacte."""
+    if not MODEL_ID_RE.fullmatch(new_model):
+        return False
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    prefix = f"{model_key}="
+    replaced = False
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith(prefix) or stripped.startswith(f"export {prefix}"):
+            lines[index] = f"{model_key}={new_model}"
+            replaced = True
+            break
+    if not replaced:
+        lines.append(f"{model_key}={new_model}")
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return True
+
+
+async def _update_provider(
+    label: str,
+    *,
+    env_path: Path,
+    api_key: str,
+    model_key: str,
+    queue: tuple[str, ...],
+    url: str,
+    client: httpx.AsyncClient | None,
+    free_only: bool,
+) -> str:
+    if not api_key:
+        return f"   • {label}: neconfigurat (cheie lipsă)"
+    catalog = await fetch_catalog(url, api_key=api_key, client=client)
+    if catalog is None:
+        return f"   • {label}: catalog indisponibil (configurația nu a fost modificată)"
+    current = (read_env_values(env_path).get(model_key) or "").strip() or queue[0]
+    if any(item["id"] == current for item in catalog):
+        return f"   • {label}: {current} — valid"
+    replacement = _choose_model(catalog, queue, free_only=free_only)
+    if replacement is None or not update_model_in_env(env_path, model_key, replacement):
+        return f"   • {label}: {current} deprecat, niciun model valid găsit (config neschimbată)"
+    return f"   • {label}: {current} → {replacement} (actualizat)"
+
+
+async def update_llms(
+    *,
+    groq_env: Path = GROQ_ENV,
+    openrouter_env: Path = OPENROUTER_ENV,
+    client: httpx.AsyncClient | None = None,
+) -> ProviderResponse:
+    """Verifică modelele configurate și înlocuiește doar cele deprecate."""
+    groq_data = read_env_values(groq_env)
+    openrouter_data = read_env_values(openrouter_env)
+    lines = ["🔄 **!update-llms — Verificare modele LLM**"]
+    lines.append(
+        await _update_provider(
+            "OpenRouter",
+            env_path=openrouter_env,
+            api_key=(openrouter_data.get("OPENROUTER_API_KEY") or "").strip(),
+            model_key="OPENROUTER_MODEL",
+            queue=DEFAULT_FREE_MODELS,
+            url=OPENROUTER_MODELS_URL,
+            client=client,
+            free_only=True,
+        )
+    )
+    lines.append(
+        await _update_provider(
+            "Groq",
+            env_path=groq_env,
+            api_key=(groq_data.get("GROQ_API_KEY") or "").strip(),
+            model_key="GROQ_MODEL",
+            queue=DEFAULT_FALLBACK_MODELS,
+            url=GROQ_MODELS_URL,
+            client=client,
+            free_only=False,
+        )
+    )
+    lines.append("🔑 Cheile API nu sunt modificate.")
+    return ProviderResponse(ok=True, text="\n".join(lines), provider="update-llms")
+
+
+def register(
+    registry: CommandRegistry,
+    *,
+    cooldown: object,
+    limits: object,
+    secrets: SecretRegistry,
+    logger: logging.Logger,
+    groq_env: Path = GROQ_ENV,
+    openrouter_env: Path = OPENROUTER_ENV,
+    client: httpx.AsyncClient | None = None,
+) -> None:
+    async def handler(content: str) -> str:
+        try:
+            result = await dispatch_message(
+                content,
+                provider_call=lambda _prompt: update_llms(
+                    groq_env=groq_env, openrouter_env=openrouter_env, client=client
+                ),
+                cooldown=cooldown,
+                max_input_chars=limits.max_input_chars,  # type: ignore[attr-defined]
+                secrets=secrets,
+                logger=logger,
+            )
+        except Exception as exc:
+            logger.error("Eroare !update-llms: %s", redact_exception(exc, secrets))
+            raise
+        return "\n".join(result.replies)
+
+    registry.register(
+        Command(
+            name="update-llms",
+            handler=handler,
+            description="verifică modelele LLM live și actualizează modelul deprecat din .env",
+        )
+    )
