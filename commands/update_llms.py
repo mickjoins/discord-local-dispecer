@@ -57,13 +57,24 @@ async def fetch_catalog(
             await client.aclose()
 
 
+def _is_chat_model(item: dict) -> bool:
+    if item.get("active") is False:
+        return False
+    name = str(item.get("id", "")).lower()
+    for bad in ("whisper", "tts", "orpheus", "guard"):
+        if bad in name:
+            return False
+    return True
+
+
 def _choose_model(ids: Catalog, queue: tuple[str, ...], *, free_only: bool) -> str | None:
     """Alege primul model din coada statică prezent în catalog, altfel primul valid."""
-    available = {item["id"] for item in ids}
+    chat_ids = [item for item in ids if _is_chat_model(item)]
+    available = {item["id"] for item in chat_ids}
     for name in queue:
         if name in available:
             return name
-    for item in ids:
+    for item in chat_ids:
         name = item["id"]
         if not free_only or name.endswith(":free"):
             return name
@@ -129,11 +140,24 @@ async def _update_provider(
     if catalog is None:
         return f"   • {label}: catalog indisponibil (configurația nu a fost modificată)"
     current = (read_env_values(env_path).get(model_key) or "").strip() or queue[0]
-    if any(item["id"] == current for item in catalog):
+    current_item = next((item for item in catalog if item["id"] == current), None)
+    if current_item is not None and _is_chat_model(current_item):
         return f"   • {label}: {current} — valid"
     replacement = _choose_model(catalog, queue, free_only=free_only)
     if replacement is None or not update_model_in_env(env_path, model_key, replacement):
         return f"   • {label}: {current} deprecat, niciun model valid găsit (config neschimbată)"
+    # Reîncarcă providerul partajat pentru a aplica noul model fără restart.
+    try:
+        if "groq" in str(env_path).lower():
+            from providers import groq as _groq
+
+            _groq._shared_provider = None
+        else:
+            from providers import openrouter as _or
+
+            _or._shared_provider = None
+    except Exception:
+        pass
     return f"   • {label}: {current} → {replacement} (actualizat)"
 
 
