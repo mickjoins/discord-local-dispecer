@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import re
+import signal
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,16 +174,30 @@ async def run_argv(
     timeout: float = GH_TIMEOUT_SECONDS,
     secrets: SecretRegistry | None = None,
 ) -> ToolResult:
-    """Execută o singură comandă fără shell, cu timeout și redactare."""
+    """Execută o singură comandă fără shell, cu timeout, kill și redactare (#130)."""
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
             cwd=cwd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except (OSError, asyncio.TimeoutError) as exc:
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            try:
+                await proc.wait()
+            except ProcessLookupError:
+                pass
         logger.error("Tool %s eșuat: %s", argv[0], friendly_error_message())
         del exc
         return ToolResult(False, friendly_error_message())

@@ -598,5 +598,43 @@ class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
             ki.assert_not_awaited()
 
 
+    async def test_timeout_kills_cli_children_in_all_three_runners(self) -> None:
+        import asyncio
+        import signal
+        import sys
+        from unittest.mock import patch
+
+        import commands.github as github_module
+        import commands.task as task_module
+
+        created: list[asyncio.subprocess.Process] = []
+        real_exec = asyncio.create_subprocess_exec
+
+        async def spy_exec(*args, **kwargs):
+            proc = await real_exec(
+                sys.executable, "-c", "import time; time.sleep(5)",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
+            created.append(proc)
+            return proc
+
+        with patch.object(task_module.asyncio, "create_subprocess_exec", side_effect=spy_exec), \
+             patch.object(task_module, "find_opencode", return_value="opencode-stub"), \
+             patch.object(github_module, "find_cli", return_value="agy-stub"):
+            res_agent = await run_opencode("cerere", timeout=0.2)
+            res_agy = await github_module.run_agy("cerere", timeout=0.2)
+            res_tool = await run_argv((sys.executable, "-c", "import time; time.sleep(5)"), timeout=0.2)
+
+        self.assertFalse(res_agent.ok)
+        self.assertFalse(res_agy.ok)
+        self.assertEqual(res_agy.status_code, 408)
+        self.assertFalse(res_tool.ok)
+        self.assertEqual(len(created), 3)
+        for proc in created:
+            self.assertEqual(proc.returncode, -signal.SIGKILL)
+
+
 if __name__ == "__main__":
     unittest.main()
