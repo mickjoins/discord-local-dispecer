@@ -219,6 +219,34 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
             logger=self.logger,
         )
 
+    async def test_check_enforces_timeout_per_probe(self) -> None:
+        import asyncio
+
+        async def slow_openrouter(prompt: str) -> ProviderResponse:
+            await asyncio.sleep(0.3)
+            return ProviderResponse(ok=True, text="pong", provider="openrouter")
+
+        async def fast_groq(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="pong", provider="groq")
+
+        self.cooldown = Cooldown(0)
+        register_check(
+            self.registry,
+            provider_calls={"openrouter": slow_openrouter, "groq": fast_groq},
+            cooldown=self.cooldown,
+            cooldown_seconds=2.0,
+            max_input_chars=8000,
+            timeout_seconds=0.05,
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+        cmd = self.registry.get("check")
+        assert cmd is not None
+        reply = await cmd.handler("!check")
+        self.assertIn("❌ OpenRouter: eșec", reply)
+        self.assertIn("✅ Groq: OK", reply)
+        self.assertIn("⏱️ Timeout: 0.05s", reply)
+
     async def test_check_returns_health_text_on_success(self) -> None:
         openrouter_response = ProviderResponse(
             ok=True, text="pong", provider="openrouter", model="openrouter/free"
