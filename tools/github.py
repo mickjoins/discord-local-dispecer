@@ -3,8 +3,8 @@
 Scriptul poate fi chemat direct de OpenCode/Kilo/agy:
     python tools/github.py issue-create --title "..." --body "..."
     python tools/github.py issue-comment --number 12 --body "..."
-    python tools/github.py commit-push --message "..." --path fisier.py
-    python tools/github.py pr-create --title "..." --body "..."
+    python tools/github.py commit-push --message "..." --path fisier.py [--cwd subfolder]
+    python tools/github.py pr-create --title "..." --body "..." [--cwd subfolder]
     python tools/github.py repo-clone --repo owner/name --dest subfolder
     python tools/github.py repo-create --name nume [--private]
 Ieșirea e redactată înainte de a ajunge în loguri / răspuns Discord.
@@ -42,6 +42,21 @@ def _require_text(value: str, label: str) -> str:
     if not text:
         raise ValueError(f"{label} nu poate fi gol.")
     return text
+
+
+def resolve_cwd(cwd: str | None, *, root: Path = ROOT_DIR) -> Path:
+    """Rezolvă `--cwd` doar într-un subfolder existent al rădăcinii proiectului (#126)."""
+    base = Path(root).resolve()
+    if cwd is None:
+        return base
+    raw = _require_text(cwd, "cwd")
+    path = Path(raw)
+    if path.is_absolute():
+        raise ValueError("cwd trebuie să fie relativ la rădăcina proiectului.")
+    resolved = (base / path).resolve()
+    if not resolved.is_relative_to(base) or resolved == base or not resolved.is_dir():
+        raise ValueError("cwd trebuie să fie un subfolder existent al proiectului.")
+    return resolved
 
 
 def _repo_args(repo: str | None) -> tuple[str, ...]:
@@ -200,7 +215,7 @@ def _local_secrets() -> SecretRegistry:
     )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, root: Path = ROOT_DIR) -> int:
     parser = argparse.ArgumentParser(description="Tool-uri GitHub pentru agenții CLI.")
     sub = parser.add_subparsers(dest="action", required=True)
 
@@ -235,9 +250,13 @@ def main(argv: list[str] | None = None) -> int:
     p_create.add_argument("--name", required=True)
     p_create.add_argument("--private", action="store_true")
 
+    for parser_action in (p_issue, p_comment, p_pr, p_commit):
+        parser_action.add_argument("--cwd", help="subfolder al proiectului (ex. repo clonat)")
+
     args = parser.parse_args(argv)
     secrets = _local_secrets()
     try:
+        cwd = resolve_cwd(getattr(args, "cwd", None), root=root)
         if args.action == "issue-create":
             actions = (issue_create_args(args.title, args.body, args.repo),)
         elif args.action == "issue-comment":
@@ -245,18 +264,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.action == "pr-create":
             actions = (pr_create_args(args.title, args.body, base=args.base, head=args.head, repo=args.repo),)
         elif args.action == "repo-clone":
-            actions = (repo_clone_args(args.repo, args.dest),)
+            actions = (repo_clone_args(args.repo, args.dest, root=root),)
         elif args.action == "repo-create":
             actions = (repo_create_args(args.name, private=args.private),)
         else:
             actions = commit_push_commands(
-                args.message, args.path, remote=args.remote, branch=args.branch
+                args.message, args.path, remote=args.remote, branch=args.branch, root=cwd
             )
     except ValueError as exc:
         print(f"⚠️ {secrets.redact(str(exc))}")
         return 2
 
-    result = asyncio.run(run_actions(actions, secrets=secrets))
+    result = asyncio.run(run_actions(actions, cwd=cwd, secrets=secrets))
     print(result.output)
     return 0 if result.ok else 1
 

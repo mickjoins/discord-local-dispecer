@@ -36,9 +36,11 @@ from tools.github import (
     pr_create_args,
     repo_clone_args,
     repo_create_args,
+    resolve_cwd,
     run_actions,
     run_argv,
 )
+from tools import github as github_tool
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 
@@ -126,6 +128,51 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(proc.returncode, 2)
                 self.assertIn("⚠️", proc.stdout)
+
+    def test_resolve_cwd_scopes_to_existing_subfolder(self) -> None:
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clone = root / "work" / "demo"
+            clone.mkdir(parents=True)
+            self.assertEqual(resolve_cwd(None, root=root), root.resolve())
+            self.assertEqual(resolve_cwd("work/demo", root=root), clone.resolve())
+            for bad in ("../escape", str(root / "work"), ".", "missing", "  "):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    resolve_cwd(bad, root=root)
+
+            seen: dict[str, object] = {}
+
+            async def fake_run_actions(actions, *, cwd, secrets, timeout=60.0):
+                seen["cwd"] = cwd
+                seen["actions"] = actions
+                return type("R", (), {"ok": True, "output": "OK"})()
+
+            with patch("tools.github.run_actions", side_effect=fake_run_actions), redirect_stdout(io.StringIO()):
+                code = github_tool.main(
+                    ["commit-push", "--message", "fix", "--path", "README.md",
+                     "--cwd", "work/demo"],
+                    root=root,
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(seen["cwd"], clone.resolve())
+            self.assertEqual(seen["actions"], (
+                ("git", "add", "--", "README.md"),
+                ("git", "commit", "-m", "fix"),
+                ("git", "push", "origin"),
+            ))
+
+            with patch("tools.github.run_actions", side_effect=fake_run_actions), redirect_stdout(io.StringIO()):
+                code = github_tool.main(
+                    ["pr-create", "--title", "T", "--body", "B", "--cwd", "work/demo"],
+                    root=root,
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(seen["cwd"], clone.resolve())
 
     async def test_run_argv_returns_redacted_output_and_handles_failure(self) -> None:
         secrets = SecretRegistry([FAKE_KEY])
