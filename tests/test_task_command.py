@@ -34,6 +34,8 @@ from tools.github import (
     issue_comment_args,
     issue_create_args,
     pr_create_args,
+    repo_clone_args,
+    repo_create_args,
     run_actions,
     run_argv,
 )
@@ -64,6 +66,14 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
             ("gh", "pr", "create", "--title", "PR", "--body", "Corp",
              "--base", "main", "--head", "fix"),
         )
+        self.assertEqual(
+            repo_clone_args("peviitor-ro/demo", "work/demo"),
+            ("git", "clone", "https://github.com/peviitor-ro/demo.git", "work/demo"),
+        )
+        self.assertEqual(
+            repo_create_args("demo-nou", private=True),
+            ("gh", "repo", "create", "demo-nou", "--private"),
+        )
 
     def test_commit_push_is_scoped_to_project(self) -> None:
         actions = commit_push_commands("fix: x", ["commands/task.py", "tools/github.py"])
@@ -86,6 +96,15 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
             issue_comment_args("-1", "corp")
         with self.assertRaises(ValueError):
             pr_create_args("t", "b", base="main; rm -rf /")
+        for bad_repo in ("owner/name;rm -rf /", "../outside", "/etc/passwd", "-x/y"):
+            with self.subTest(bad_repo=bad_repo), self.assertRaises(ValueError):
+                repo_clone_args(bad_repo, "work/demo")
+        for bad_dest in ("../outside", "/tmp/x", ".", ""):
+            with self.subTest(bad_dest=bad_dest), self.assertRaises(ValueError):
+                repo_clone_args("owner/name", bad_dest)
+        for bad_name in ("-repo", ".hidden", "a;rm -rf /", "  "):
+            with self.subTest(bad_name=bad_name), self.assertRaises(ValueError):
+                repo_create_args(bad_name)
 
     def test_cli_rejects_invalid_input_without_calling_gh(self) -> None:
         import subprocess
@@ -97,6 +116,16 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("title", proc.stdout)
+
+        for args in (("repo-clone", "--repo", "owner/name", "--dest", "../escape"),
+                     ("repo-create", "--name=-bad")):
+            with self.subTest(args=args):
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT_DIR / "tools" / "github.py"), *args],
+                    cwd=ROOT_DIR, capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("⚠️", proc.stdout)
 
     async def test_run_argv_returns_redacted_output_and_handles_failure(self) -> None:
         secrets = SecretRegistry([FAKE_KEY])

@@ -5,6 +5,8 @@ Scriptul poate fi chemat direct de OpenCode/Kilo/agy:
     python tools/github.py issue-comment --number 12 --body "..."
     python tools/github.py commit-push --message "..." --path fisier.py
     python tools/github.py pr-create --title "..." --body "..."
+    python tools/github.py repo-clone --repo owner/name --dest subfolder
+    python tools/github.py repo-create --name nume [--private]
 Ieșirea e redactată înainte de a ajunge în loguri / răspuns Discord.
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +26,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from security.redaction import SecretRegistry, friendly_error_message
 GH_TIMEOUT_SECONDS = 60.0
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 logger = logging.getLogger("discord_bridge.tools.github")
 
 
@@ -83,6 +88,30 @@ def pr_create_args(
                 raise ValueError(f"{flag.lstrip('-')} conține spații.")
             args.extend((flag, clean))
     return tuple(args) + _repo_args(repo)
+
+
+def repo_clone_args(repo: str, dest: str, *, root: Path = ROOT_DIR) -> tuple[str, ...]:
+    """Construiește `git clone` într-un subfolder relativ la rădăcina proiectului."""
+    clean_repo = _require_text(repo, "repo")
+    if not REPO_RE.fullmatch(clean_repo) or ".." in clean_repo or clean_repo.startswith("-"):
+        raise ValueError("repo trebuie să fie de forma owner/name.")
+    raw_dest = _require_text(dest, "dest")
+    path = Path(raw_dest)
+    base = Path(root).resolve()
+    if path.is_absolute():
+        raise ValueError("dest trebuie să fie relativ la rădăcina proiectului.")
+    resolved = (base / path).resolve()
+    if not resolved.is_relative_to(base) or resolved == base:
+        raise ValueError("dest în afara rădăcinii proiectului.")
+    return ("git", "clone", f"https://github.com/{clean_repo}.git", path.as_posix())
+
+
+def repo_create_args(name: str, *, private: bool = False) -> tuple[str, ...]:
+    """Construiește `gh repo create` cu nume validat (fără shell)."""
+    clean = _require_text(name, "name")
+    if not NAME_RE.fullmatch(clean) or clean.startswith(("-", ".")):
+        raise ValueError("name invalid pentru repo GitHub.")
+    return ("gh", "repo", "create", clean) + (("--private",) if private else ())
 
 
 def commit_push_commands(
@@ -198,6 +227,14 @@ def main(argv: list[str] | None = None) -> int:
     p_commit.add_argument("--remote", default="origin")
     p_commit.add_argument("--branch")
 
+    p_clone = sub.add_parser("repo-clone")
+    p_clone.add_argument("--repo", required=True)
+    p_clone.add_argument("--dest", required=True)
+
+    p_create = sub.add_parser("repo-create")
+    p_create.add_argument("--name", required=True)
+    p_create.add_argument("--private", action="store_true")
+
     args = parser.parse_args(argv)
     secrets = _local_secrets()
     try:
@@ -207,6 +244,10 @@ def main(argv: list[str] | None = None) -> int:
             actions = (issue_comment_args(args.number, args.body, args.repo),)
         elif args.action == "pr-create":
             actions = (pr_create_args(args.title, args.body, base=args.base, head=args.head, repo=args.repo),)
+        elif args.action == "repo-clone":
+            actions = (repo_clone_args(args.repo, args.dest),)
+        elif args.action == "repo-create":
+            actions = (repo_create_args(args.name, private=args.private),)
         else:
             actions = commit_push_commands(
                 args.message, args.path, remote=args.remote, branch=args.branch
