@@ -17,7 +17,11 @@ from commands.registry import Command, CommandRegistry
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
 from providers.fallback import PROVIDER_ORDER
 from providers.groq import DEFAULT_FALLBACK_MODELS, ENV_FILE as GROQ_ENV, GroqConfig
-from providers.openrouter import ENV_FILE as OPENROUTER_ENV, OpenRouterConfig
+from providers.openrouter import (
+    DEFAULT_FREE_MODELS,
+    ENV_FILE as OPENROUTER_ENV,
+    OpenRouterConfig,
+)
 
 CHECK_TITLE = "🔍 **!check — Health Check**"
 FALLBACK_LABEL = {"openrouter": "OpenRouter", "groq": "Groq"}
@@ -41,7 +45,7 @@ def _provider_config(name: str) -> tuple[str, str, str]:
     if name == "openrouter":
         config = OpenRouterConfig.from_env(OPENROUTER_ENV)
         status = "configurat" if config.api_key else "neconfigurat"
-        return config.model, status, ""
+        return config.model, status, ", ".join(DEFAULT_FREE_MODELS)
     if name == "groq":
         config = GroqConfig.from_env(GROQ_ENV)
         status = "configurat" if config.api_key else "neconfigurat"

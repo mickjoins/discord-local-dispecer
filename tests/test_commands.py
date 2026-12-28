@@ -16,6 +16,7 @@ from commands.github import github_chain, register as register_github, run_agy, 
 from commands.help import register as register_help
 from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
+from providers.openrouter import DEFAULT_FREE_MODELS
 from security.redaction import REDACTED, SecretRegistry
 from security.resource_guards import Cooldown
 
@@ -276,6 +277,7 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
                 reply = await cmd.handler("!check")
         self.assertIn("📋 Modele configurate:", reply)
         self.assertIn("OpenRouter: openrouter/free — configurat", reply)
+        self.assertIn("fallback: " + ", ".join(DEFAULT_FREE_MODELS), reply)
         self.assertIn("Groq: openai/gpt-oss-120b — configurat", reply)
         self.assertIn("fallback: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b", reply)
 
