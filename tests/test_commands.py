@@ -103,6 +103,29 @@ class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(FAKE_KEY, reply)
         self.assertIn(REDACTED, reply)
 
+    async def test_github_redacts_role_secrets_in_prompt(self) -> None:
+        prompts: list[str] = []
+
+        async def fake_provider(prompt: str) -> ProviderResponse:
+            prompts.append(prompt)
+            return ProviderResponse(ok=True, text="ok", provider="agy")
+
+        register_github(
+            self.registry,
+            role_text=f"Rol cu {FAKE_KEY} și ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+            provider_call=fake_provider,
+            chain=("agy",),
+            cooldown=self.cooldown,
+            limits=self.limits,
+            secrets=self.secrets,
+            logger=self.logger,
+        )
+        cmd = self.registry.get("github")
+        self.assertIsNotNone(cmd)
+        await cmd.handler("!github clone repo X")
+        self.assertNotIn(FAKE_KEY, prompts[0])
+        self.assertNotIn("ghp_0123456789abcdefghijklmnopqrstuvwxyz", prompts[0])
+
     async def test_run_github_chain_falls_back_on_rate_limit_and_missing_cli(self) -> None:
         tried: list[str] = []
 

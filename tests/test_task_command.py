@@ -240,6 +240,13 @@ class TaskCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("x" * 21, prompt)
         self.assertIn("tools/github.py", prompt)
 
+    def test_prompt_redacts_role_secrets(self) -> None:
+        role = f"Rol cu cheie {FAKE_KEY} și ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+        prompt = build_task_prompt("cerere", role, secrets=self.secrets)
+        self.assertNotIn(FAKE_KEY, prompt)
+        self.assertNotIn("ghp_0123456789abcdefghijklmnopqrstuvwxyz", prompt)
+        self.assertIn(REDACTED, prompt)
+
     def test_env_keeps_cache_inside_project_for_readonly_home(self) -> None:
         env = task_env()
         self.assertEqual(env["XDG_CACHE_HOME"], str(ROOT_DIR / ".opencode-cache"))

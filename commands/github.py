@@ -153,7 +153,7 @@ def register(
             return "⚠️ Niciun CLI configurat nu este instalat; rulează install.sh (sau verifică TASK_PROVIDERS)."
 
         async def github_provider(raw_prompt: str) -> ProviderResponse:
-            built = build_task_prompt(raw_prompt, role_text, limits.max_input_chars)
+            built = build_task_prompt(raw_prompt, role_text, limits.max_input_chars, secrets=secrets)
             return await call(built)
 
         result = await dispatch(
