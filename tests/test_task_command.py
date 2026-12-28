@@ -118,7 +118,7 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("title", proc.stdout)
 
         for args in (("repo-clone", "--repo", "owner/name", "--dest", "../escape"),
-                     ("repo-create", "--name", "-bad")):
+                     ("repo-create", "--name=-bad")):
             with self.subTest(args=args):
                 proc = subprocess.run(
                     [sys.executable, str(ROOT_DIR / "tools" / "github.py"), *args],
