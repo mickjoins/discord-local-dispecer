@@ -172,6 +172,23 @@ class OpenRouterProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.model, DEFAULT_FREE_MODELS[2])
         self.assertEqual(models, list(DEFAULT_FREE_MODELS[:3]))
 
+    async def test_model_queue_keeps_earlier_429_retry_after_when_exhausted(self) -> None:
+        models: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            models.append(json.loads(request.content)["model"])
+            if len(models) == 1:
+                return httpx.Response(429, headers={"retry-after": "2"})
+            return httpx.Response(404)
+
+        provider = self._provider(handler)
+        result = await provider.generate_with_fallback("test")
+        await provider.aclose()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(result.retry_after, 2.0)
+        self.assertEqual(models, provider._model_candidates())
+
     async def test_model_queue_does_not_retry_on_auth_error(self) -> None:
         models: list[str] = []
 

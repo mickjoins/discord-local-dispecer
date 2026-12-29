@@ -105,6 +105,23 @@ class GroqProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(secret, result.error or "")
             self.assertNotIn(secret, result.text)
 
+    async def test_model_queue_keeps_earlier_429_retry_after_when_exhausted(self) -> None:
+        models: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            models.append(json.loads(request.content)["model"])
+            if len(models) == 1:
+                return httpx.Response(429, headers={"retry-after": "3"})
+            return httpx.Response(404)
+
+        provider = self._provider(handler)
+        result = await provider.generate_with_fallback("test")
+        await provider.aclose()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(result.retry_after, 3.0)
+        self.assertEqual(models, provider._model_candidates())
+
     async def test_timeout_returns_friendly_message(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             raise httpx.ReadTimeout(f"timeout while using {FAKE_KEY}", request=request)

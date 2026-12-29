@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import httpx
@@ -30,6 +30,7 @@ from providers.base import (  # noqa: E402
     PROVIDER_NOT_CONFIGURED_MESSAGE,
     ProviderResponse,
     load_system_prompt,
+    max_retry_after,
 )
 from security.config import (  # noqa: E402
     DEFAULT_MAX_INPUT_CHARS,
@@ -196,20 +197,25 @@ class OpenRouterProvider:
     async def generate_with_fallback(self, prompt: str) -> ProviderResponse:
         """Încearcă modelul configurat, apoi coada de modele free (#102)."""
         last: ProviderResponse | None = None
+        retry_after: float | None = None
         for model_name in self._model_candidates():
             result = await self.generate(prompt, model=model_name)
             if result.ok:
                 return result
             last = result
+            retry_after = max_retry_after(retry_after, result.retry_after)
             # Nu fallback pe erori de auth/config/request (decizia e a utilizatorului).
             if result.status_code in (400, 401, 403):
-                return result
+                return replace(result, retry_after=retry_after)
             logger.warning(
                 "OpenRouter fallback: modelul %s a eșuat (%s); încerc următorul.",
                 model_name,
                 result.status_code or "eroare",
             )
-        return last or ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=PROVIDER_NAME)
+        return replace(
+            last or ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=PROVIDER_NAME),
+            retry_after=retry_after,
+        )
 
 
 _shared_provider: OpenRouterProvider | None = None

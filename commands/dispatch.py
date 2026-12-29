@@ -116,15 +116,19 @@ async def dispatch_message(
         return DispatchResult(tuple(replies), cooldown_extend=extract_retry_after(exc))
 
     ok = getattr(response, "ok", False)
+    retry_after = getattr(response, "retry_after", None)
     if ok:
         text = secrets.redact((getattr(response, "text", "") or "").strip())
         chunks = split_for_discord(text)
         replies.extend(chunks or (friendly_error_message(),))
-        return DispatchResult(tuple(replies))
+        # `!check` trimite raportul cu ok=True, dar poartă retry_after pe 429 (#133).
+        return DispatchResult(
+            tuple(replies),
+            cooldown_extend=retry_after if isinstance(retry_after, (int, float)) else None,
+        )
 
     error = getattr(response, "error", None)
     status_code = getattr(response, "status_code", None)
-    retry_after = getattr(response, "retry_after", None)
     logger.error("Eroare provider: %s", secrets.redact(str(error or "necunoscută")))
     replies.append(_safe_provider_error(error if isinstance(error, str) else None, status_code))
     return DispatchResult(
