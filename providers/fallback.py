@@ -14,6 +14,8 @@ from dataclasses import replace
 
 from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse, max_retry_after
 from providers import groq, openrouter
+from providers.groq import GroqConfig, ENV_FILE as GROQ_ENV
+from providers.openrouter import OpenRouterConfig, ENV_FILE as OPENROUTER_ENV
 from security.config import DEFAULT_TIMEOUT_SECONDS
 from security.resource_guards import TIMEOUT_MESSAGE
 
@@ -33,8 +35,12 @@ async def _call(name: str, prompt: str) -> ProviderResponse:
     return ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE, provider=name)
 
 
-async def generate(prompt: str, *, budget_seconds: float = FALLBACK_BUDGET_SECONDS) -> ProviderResponse:
-    """Rulează lanțul OpenRouter → Groq sub un deadline global (#132)."""
+async def generate(prompt: str, *, budget_seconds: float | None = None) -> ProviderResponse:
+    """Rulează lanțul OpenRouter → Groq sub un deadline global (#132, #175)."""
+    if budget_seconds is None:
+        or_cfg = OpenRouterConfig.from_env(OPENROUTER_ENV)
+        groq_cfg = GroqConfig.from_env(GROQ_ENV)
+        budget_seconds = max(2 * or_cfg.timeout_seconds, 2 * groq_cfg.timeout_seconds, 30.0)
     try:
         return await asyncio.wait_for(_generate(prompt), timeout=budget_seconds)
     except asyncio.TimeoutError:
