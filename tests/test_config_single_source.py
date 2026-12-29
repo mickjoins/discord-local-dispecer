@@ -21,6 +21,7 @@ from security.config import (
     MIN_MAX_INPUT_CHARS,
     MIN_MAX_OUTPUT_TOKENS,
     MIN_TIMEOUT_SECONDS,
+    WARN_MAX_OUTPUT_TOKENS,
     parse_numeric,
 )
 from security.resource_guards import (
@@ -87,6 +88,14 @@ class ConfigSingleSourceTests(unittest.TestCase):
         self.assertEqual(self.check_config.MIN_COOLDOWN_SECONDS, MIN_COOLDOWN_SECONDS)
         self.assertEqual(self.check_config.MIN_MAX_INPUT_CHARS, MIN_MAX_INPUT_CHARS)
         self.assertEqual(self.check_config.MIN_TIMEOUT_SECONDS, MIN_TIMEOUT_SECONDS)
+        self.assertEqual(self.check_config.DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS)
+        self.assertEqual(self.check_config.MIN_MAX_OUTPUT_TOKENS, MIN_MAX_OUTPUT_TOKENS)
+        self.assertEqual(self.check_config.WARN_MAX_OUTPUT_TOKENS, WARN_MAX_OUTPUT_TOKENS)
+        # #139: validatorul verifică MAX_OUTPUT_TOKENS cu aceeași sursă de adevăr.
+        validator_source = CHECK_CONFIG.read_text(encoding="utf-8")
+        self.assertIn('"MAX_OUTPUT_TOKENS"', validator_source)
+        self.assertIn("minimum=MIN_MAX_OUTPUT_TOKENS", validator_source)
+        self.assertIn("maximum_warning=WARN_MAX_OUTPUT_TOKENS", validator_source)
 
     def test_runtime_and_validator_agree_on_accepted_values(self) -> None:
         cases = (

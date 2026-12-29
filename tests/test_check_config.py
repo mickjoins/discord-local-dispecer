@@ -31,7 +31,13 @@ class CheckConfigTests(unittest.TestCase):
         self.module = _load_check_config()
 
     def _write_valid(
-        self, tmp: Path, *, cooldown: str = "2", max_chars: str = "8000", timeout: str = "25"
+        self,
+        tmp: Path,
+        *,
+        cooldown: str = "2",
+        max_chars: str = "8000",
+        timeout: str = "25",
+        max_output: str = "4096",
     ) -> tuple[Path, Path, Path, Path]:
         main_env = tmp / ".env"
         groq_env = tmp / "providers" / "groq.env"
@@ -44,7 +50,7 @@ class CheckConfigTests(unittest.TestCase):
         )
         groq_env.write_text(
             f"GROQ_API_KEY=gsk_FAKEKEY123456789012345678901234567890\n"
-            f"MAX_INPUT_CHARS={max_chars}\nTIMEOUT_SECONDS={timeout}\n",
+            f"MAX_INPUT_CHARS={max_chars}\nMAX_OUTPUT_TOKENS={max_output}\nTIMEOUT_SECONDS={timeout}\n",
             encoding="utf-8",
         )
         role.write_text("rol\n", encoding="utf-8")
@@ -75,14 +81,32 @@ class CheckConfigTests(unittest.TestCase):
 
     def test_invalid_resource_limits_are_rejected_without_echoing_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            paths = self._write_valid(Path(tmp), cooldown="abc", max_chars="-5", timeout="nan")
+            paths = self._write_valid(
+                Path(tmp), cooldown="abc", max_chars="-5", timeout="nan", max_output="nu-sunt-număr"
+            )
             ok, errors, _ = self.module.run_config_checks(*paths)
             self.assertFalse(ok)
-            self.assertEqual(len(errors), 3)
+            self.assertEqual(len(errors), 4)
             for err in errors:
                 self.assertNotIn("abc", err)
                 self.assertNotIn("-5", err)
                 self.assertNotIn("nan", err)
+                self.assertNotIn("nu-sunt-număr", err)
+
+    def test_max_output_tokens_is_validated_and_warns_when_too_large(self) -> None:
+        # #139: MAX_OUTPUT_TOKENS are aceeași sursă unică de adevăr ca runtime-ul.
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._write_valid(Path(tmp), max_output="0")
+            ok, errors, _ = self.module.run_config_checks(*paths)
+            self.assertFalse(ok)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("MAX_OUTPUT_TOKENS", errors[0])
+
+            paths = self._write_valid(Path(tmp), max_output="100000")
+            ok, errors, warnings = self.module.run_config_checks(*paths)
+            self.assertTrue(ok)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("MAX_OUTPUT_TOKENS" in w for w in warnings))
 
     def test_large_max_input_chars_warns_about_free_model_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,12 +144,12 @@ class CheckConfigTests(unittest.TestCase):
             main_env, groq_env, role, or_env = self._write_valid(Path(tmp))
             or_env.write_text(
                 'OPENROUTER_API_KEY="sk-or-v1-FAKEKEY123456789012345678901234"\n'
-                "MAX_INPUT_CHARS=-10\nTIMEOUT_SECONDS=nan\n",
+                "MAX_INPUT_CHARS=-10\nMAX_OUTPUT_TOKENS=abc\nTIMEOUT_SECONDS=nan\n",
                 encoding="utf-8",
             )
             ok, errors, _ = self.module.run_config_checks(main_env, groq_env, role, or_env)
             self.assertFalse(ok)
-            self.assertEqual(len(errors), 2)
+            self.assertEqual(len(errors), 3)
             self.assertTrue(all("providers/openrouter.env" in e for e in errors))
 
     def test_task_providers_warns_on_unknown_without_leaking_value(self) -> None:
@@ -151,6 +175,7 @@ class CheckConfigTests(unittest.TestCase):
 
         self.assertIn("COOLDOWN_SECONDS=2", main_example)
         self.assertIn("MAX_INPUT_CHARS=8000", groq_example)
+        self.assertIn("MAX_OUTPUT_TOKENS=4096", groq_example)
         self.assertIn("TIMEOUT_SECONDS=25", groq_example)
         self.assertIn("DISCORD_TOKEN=\"\"", main_example)
         self.assertIn("GROQ_API_KEY=\"\"", groq_example)
@@ -158,6 +183,7 @@ class CheckConfigTests(unittest.TestCase):
         self.assertIn('OPENROUTER_API_KEY=""', or_example)
         self.assertIn(f'OPENROUTER_MODEL="{OPENROUTER_DEFAULT_MODEL}"', or_example)
         self.assertIn("MAX_INPUT_CHARS=8000", or_example)
+        self.assertIn("MAX_OUTPUT_TOKENS=4096", or_example)
         self.assertIn("TIMEOUT_SECONDS=25", or_example)
         # Sursa de adevăr e în repo; installer-ul nu le suprascrie dacă există.
         self.assertIn('if [ ! -f "$PROJECT_DIR/.env.example" ]; then', installer)
