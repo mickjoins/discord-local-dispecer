@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -21,6 +22,7 @@ from commands.task import (
     load_task_chain,
     run_kilo,
     run_opencode,
+    strip_ansi,
     task_env,
 )
 from providers.base import ProviderResponse
@@ -60,6 +62,8 @@ async def run_agy(
             "--dangerously-skip-permissions",
             "--mode",
             "auto",
+            "--output-format",
+            "json",
             cwd=cwd,
             env=env if env is not None else task_env(),
             stdout=asyncio.subprocess.PIPE,
@@ -76,17 +80,41 @@ async def run_agy(
             logger.error("Eroare la pornirea agy: %s", redact_exception(exc, secrets))
         return ProviderResponse(ok=False, error=friendly_error_message())
 
-    raw = (stdout + stderr).decode("utf-8", "replace").strip()
-    text = secrets.redact(raw) if secrets is not None else raw
+    stdout_text = stdout.decode("utf-8", "replace")
+    stderr_text = stderr.decode("utf-8", "replace")
+    extracted = None
+    try:
+        obj = json.loads(stdout_text.strip())
+        if isinstance(obj, dict):
+            for key in ("response", "result", "text", "message", "output"):
+                val = obj.get(key)
+                if isinstance(val, str) and val.strip():
+                    extracted = val
+                    break
+    except (ValueError, json.JSONDecodeError):
+        extracted = None
+    if extracted is None:
+        extracted = strip_ansi(stdout_text)
+    combined = stdout_text + "\\n" + stderr_text
+    text = secrets.redact(extracted) if secrets is not None else extracted
+    text = strip_ansi(text)
     if proc.returncode != 0:
-        if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
+        check_text = secrets.redact(combined) if secrets is not None else combined
+        if any(marker in check_text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
             return ProviderResponse(
                 ok=False,
                 error=f"rate-limit: {text[:140]}" if text else "rate-limit",
                 status_code=429,
-                retry_after=extract_retry_after_seconds(text),
+                retry_after=extract_retry_after_seconds(check_text),
             )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
+    if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in combined.lower() for marker in RATE_LIMIT_MARKERS):
+        return ProviderResponse(
+            ok=False,
+            error=f"rate-limit: {text[:140]}" if text else "rate-limit",
+            status_code=429,
+            retry_after=extract_retry_after_seconds(combined),
+        )
     return ProviderResponse(
         ok=True,
         text=text or "✅ Acțiune GitHub finalizată (fără output).",

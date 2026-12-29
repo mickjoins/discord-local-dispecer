@@ -355,6 +355,38 @@ async def kill_on_timeout(proc: asyncio.subprocess.Process | None) -> None:
         pass
 
 
+_ANSI_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text or "")
+
+
+def _extract_opencode_text(stdout: bytes) -> str | None:
+    parts: list[str] = []
+    for line in stdout.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("type") != "text":
+            continue
+        part = obj.get("part")
+        if not isinstance(part, dict):
+            continue
+        text = part.get("text")
+        if isinstance(text, str) and text.strip():
+            parts.append(text)
+    if not parts:
+        return None
+    return "\n".join(parts).strip()
+
+
 async def run_agent(
     prompt: str,
     *,
@@ -372,7 +404,7 @@ async def run_agent(
     proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
-            binary, "run", "--auto", prompt,
+            binary, "run", "--format", "json", "--auto", prompt,
             cwd=cwd,
             env=env if env is not None else task_env(),
             stdout=asyncio.subprocess.PIPE,
@@ -387,19 +419,35 @@ async def run_agent(
         await kill_on_timeout(proc)
         return ProviderResponse(ok=False, error=friendly_error_message())
 
-    raw = (stdout + stderr).decode("utf-8", "replace").strip()
+    stderr_text = stderr.decode("utf-8", "replace")
+    stdout_text = stdout.decode("utf-8", "replace")
+    extracted = _extract_opencode_text(stdout)
+    if extracted is not None:
+        raw = extracted
+    else:
+        raw = strip_ansi(stdout_text)
+    combined = stdout_text + "\\n" + stderr_text
     text = secrets.redact(raw) if secrets is not None else raw
     if proc.returncode != 0:
-        # Semnal curat pentru fallback-ul #108 (Kilo) la limită zilnică + motiv păstrat pentru #214.
-        if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
-            snippet = _clean_reason(text, secrets)[:160]
+        check_text = secrets.redact(combined) if secrets is not None else combined
+        if any(marker in check_text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in text.lower() for marker in RATE_LIMIT_MARKERS):
+            snippet = _clean_reason(check_text, secrets)[:160]
             return ProviderResponse(
                 ok=False,
                 error=f"rate-limit: {snippet}" if snippet else "rate-limit",
                 status_code=429,
-                retry_after=extract_retry_after_seconds(text),
+                retry_after=extract_retry_after_seconds(check_text),
             )
         return ProviderResponse(ok=False, error=text[:200] or friendly_error_message())
+    # Detect rate-limit even on exit 0 (some CLIs print limit then exit success).
+    if any(marker in text.lower() for marker in RATE_LIMIT_MARKERS) or any(marker in combined.lower() for marker in RATE_LIMIT_MARKERS):
+        snippet = _clean_reason(combined, secrets)[:160]
+        return ProviderResponse(
+            ok=False,
+            error=f"rate-limit: {snippet}" if snippet else "rate-limit",
+            status_code=429,
+            retry_after=extract_retry_after_seconds(combined),
+        )
     return ProviderResponse(
         ok=True,
         text=text or "✅ Task finalizat (fără output).",

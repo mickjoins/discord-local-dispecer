@@ -179,7 +179,7 @@ class AgentHandler:
         for reply in replies:
             for chunk in split_for_discord(reply):
                 try:
-                    await channel.send(self.secrets.redact(chunk), allowed_mentions=_none_mentions())
+                    await channel.send(self.secrets.redact(chunk), allowed_mentions=_none_mentions(), suppress_embeds=True)
                 except Exception as exc:
                     self.logger.error(
                         "Eroare la trimiterea răspunsului pe Discord: %s",
