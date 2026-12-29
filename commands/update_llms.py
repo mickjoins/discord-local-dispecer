@@ -151,11 +151,17 @@ async def _update_provider(
         if "groq" in str(env_path).lower():
             from providers import groq as _groq
 
+            old_provider = _groq._shared_provider
             _groq._shared_provider = None
+            if old_provider is not None and hasattr(old_provider, "aclose"):
+                await old_provider.aclose()
         else:
             from providers import openrouter as _or
 
+            old_provider = _or._shared_provider
             _or._shared_provider = None
+            if old_provider is not None and hasattr(old_provider, "aclose"):
+                await old_provider.aclose()
     except Exception:
         pass
     return f"   • {label}: {current} → {replacement} (actualizat)"
