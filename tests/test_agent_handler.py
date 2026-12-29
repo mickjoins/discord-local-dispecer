@@ -262,6 +262,14 @@ class AgentHandlerTests(unittest.IsolatedAsyncioTestCase):
         await handler.on_message(message)
         self.assertEqual(message.channel.sent, [f"key={REDACTED}"])
 
+    async def test_help_repeated_messages_respect_cooldown(self) -> None:
+        # #138: !help nu trece prin dispatch_message, dar e limitat de același cooldown.
+        handler = self._handler()
+        messages = [make_message("!help") for _ in range(5)]
+        for message in messages:
+            await handler.on_message(message)
+        self.assertEqual(sum(len(message.channel.sent) for message in messages), 1)
+
 
 class MentionFilterTests(unittest.IsolatedAsyncioTestCase):
     """#78: răspunde doar la @bot, @everyone/@here sau fără mențiuni."""
