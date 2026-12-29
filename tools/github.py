@@ -70,12 +70,24 @@ def _repo_args(repo: str | None) -> tuple[str, ...]:
     return ("--repo", clean)
 
 
-def issue_create_args(title: str, body: str, repo: str | None = None) -> tuple[str, ...]:
-    return (
+def issue_create_args(
+    title: str,
+    body: str,
+    repo: str | None = None,
+    *,
+    labels: tuple[str, ...] = (),
+) -> tuple[str, ...]:
+    args = [
         "gh", "issue", "create",
         "--title", _require_text(title, "title"),
         "--body", _require_text(body, "body"),
-    ) + _repo_args(repo)
+    ]
+    for label in labels:
+        clean = str(label).strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,50}", clean):
+            raise ValueError("label invalid.")
+        args.extend(("--label", clean))
+    return tuple(args) + _repo_args(repo)
 
 
 def issue_comment_args(number: int | str, body: str, repo: str | None = None) -> tuple[str, ...]:
