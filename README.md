@@ -156,7 +156,7 @@ Se face fallback automat când OpenRouter nu are cheie, nu răspunde (timeout / 
 | `MAX_OUTPUT_TOKENS` | `providers/groq.env` / `providers/openrouter.env` | `4096` | Numărul maxim de tokenuri cerute în răspunsul fiecărui provider. |
 | `TIMEOUT_SECONDS` | `providers/groq.env` | `25` | Timeout ferm pentru garda `!check` / `ResourceLimits`; `TIMEOUT_SECONDS` din `providers/openrouter.env` setează timeout-ul clientului HTTP OpenRouter. |
 
-Valori peste `8000` pentru `MAX_INPUT_CHARS` declanșează un avertisment în validator (modelele free au fereastră de context limitată). Pentru `HTTP 429`, `retry-after` (max 60 s) prelungește cooldown-ul de la momentul primirii răspunsului; valoarea nu e afișată pe Discord.
+Valori peste `8000` pentru `MAX_INPUT_CHARS` sau `8192` pentru `MAX_OUTPUT_TOKENS` declanșează un avertisment în validator (modelele free au fereastră de context limitată); valori invalide / sub minim sunt respinse. Pentru `HTTP 429`, `retry-after` (max 60 s) prelungește cooldown-ul de la momentul primirii răspunsului; valoarea nu e afișată pe Discord.
 
 ---
 

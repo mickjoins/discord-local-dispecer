@@ -23,6 +23,7 @@ MIN_MAX_OUTPUT_TOKENS = 1
 # Praguri de avertisment pentru validator (nu schimbă ce acceptă runtime-ul).
 WARN_COOLDOWN_SECONDS = 60.0
 WARN_MAX_INPUT_CHARS = 8000
+WARN_MAX_OUTPUT_TOKENS = 8192
 WARN_TIMEOUT_SECONDS = 120.0
 
 
