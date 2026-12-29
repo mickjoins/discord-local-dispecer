@@ -94,7 +94,8 @@ for arg in "$@"; do
             echo "                     și întreabă doar OPENROUTER_API_KEY (necesită TTY)"
             echo "  --non-interactive  nu cere secrete, generează doar structura și șabloanele"
             echo "  --version          schimbă versiunea bootstrap-ului (clean slate, distructiv)"
-            echo "                     necesită TTY real sau --yes; incompatibil cu --renew / --non-interactive"
+            echo "                     necesită TTY real sau --yes; incompatibil cu --renew / --upgrade;"
+            echo "                     cu --non-interactive e permis doar împreună cu --yes"
             echo "  --yes              confirmă automat operațiunile distructive (fără prompt interactiv)"
             exit 0
             ;;
@@ -115,13 +116,13 @@ if [ "$UPGRADE" -eq 1 ] && [ "$FORCE_RENEW" -eq 1 ]; then
     exit 2
 fi
 
-if [ "$VERSION_SWITCH" -eq 1 ] && [ "$UPGRADE" -eq 1 ] && [ "$VERSION_YES" -eq 0 ]; then
-    echo "❌ --upgrade este incompatibil cu --version." >&2
+if [ "$VERSION_SWITCH" -eq 1 ] && { [ "$FORCE_RENEW" -eq 1 ] || [ "$UPGRADE" -eq 1 ]; }; then
+    echo "❌ --version (clean slate) este incompatibil cu --renew / --upgrade (inclusiv cu --yes)." >&2
     exit 2
 fi
 
-if [ "$VERSION_SWITCH" -eq 1 ] && { [ "$FORCE_RENEW" -eq 1 ] || [ "$NON_INTERACTIVE" -eq 1 ]; } && [ "$VERSION_YES" -eq 0 ]; then
-    echo "❌ --version este incompatibil cu --renew sau --non-interactive fără --yes." >&2
+if [ "$VERSION_SWITCH" -eq 1 ] && [ "$NON_INTERACTIVE" -eq 1 ] && [ "$VERSION_YES" -eq 0 ]; then
+    echo "❌ --version este incompatibil cu --non-interactive fără --yes." >&2
     exit 2
 fi
 
@@ -353,6 +354,11 @@ switch_version() {
     rm -rf "$tmpdir"
 
     echo "✅ Versiunea $ref aplicată."
+    # Păstrează modul non-interactiv cerut explicit (#185); nu propaga --version (buclă) sau --yes.
+    if [ "$NON_INTERACTIVE" -eq 1 ]; then
+        echo "🔄 Rulare automată non-interactivă a installerului acestei versiuni..."
+        exec bash "$PROJECT_DIR/install.sh" --non-interactive
+    fi
     echo "🔄 Rulare automată a installerului acestei versiuni..."
     exec bash "$PROJECT_DIR/install.sh"
 }

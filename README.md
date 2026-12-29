@@ -239,6 +239,10 @@ O instalare v0.0.2 cu doar `GROQ_API_KEY` rămâne validă (validatorul cere cel
 
 ⚠️ **Clean slate**: șterge **tot** din folderul proiectului (inclusiv `.env`, `providers/*.env`, `rol_agent.info`), păstrând doar `.git`, apoi aplică sursa țintei și rulează installerul acelei versiuni. În TTY se cere confirmarea `🔐 Sigur? [y/N]`; `--yes` confirmă automat. `./install.sh` și `--renew` / `--upgrade` **nu** schimbă versiunea instalată.
 
+Reguli de combinare a flag-urilor cu `--version` (#185):
+* `--version` este **incompatibil cu `--renew` și `--upgrade` chiar și cu `--yes`** (clean slate-ul șterge configurarea pe care acele moduri ar păstra-o/reconfigura-o).
+* `--version --non-interactive` este permis **doar împreună cu `--yes`**, iar installerul versiunii țintă rulează tot cu `--non-interactive` (nu pornește wizard-ul interactiv, nici în TTY).
+
 ---
 
 ## ⚙️ systemd
