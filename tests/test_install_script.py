@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -83,6 +85,50 @@ class InstallScriptTests(unittest.TestCase):
             "tools/__init__.py", "tools/github.py", "tools/age.py",
         ):
             self.assertIn(required, content)
+
+    def test_version_switch_flag_compatibility(self) -> None:
+        # #185: --renew/--upgrade sunt incompatibile cu --version chiar și cu --yes;
+        # --non-interactive e permis doar cu --yes și se propagă la installerul țintă.
+        content = INSTALL_SH.read_text(encoding="utf-8")
+        self.assertIn('exec bash "$PROJECT_DIR/install.sh" --non-interactive', content)
+        readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("incompatibil cu `--renew` și `--upgrade` chiar și cu `--yes`", readme)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            shutil.copy2(INSTALL_SH, work / "install.sh")
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+
+            def run(*args: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(work / "install.sh"), *args],
+                    cwd=work,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+
+            for extra in ("--renew", "--upgrade"):
+                for yes in ([], ["--yes"]):
+                    res = run("--version=v0.1", extra, *yes)
+                    self.assertEqual(res.returncode, 2, res.stderr)
+                    self.assertIn("incompatibil cu --renew / --upgrade", res.stderr)
+                    # Comportament identic și în TTY (nu depinde de verificarea TTY de după).
+            self.assertIn("inclusiv cu --yes", run("--version=v0.1", "--upgrade", "--yes").stderr)
+
+            # Fără --yes: --non-interactive e respins explicit.
+            res = run("--version=v0.1", "--non-interactive")
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("--non-interactive fără --yes", res.stderr)
+
+            # Cu --non-interactive --yes trece de validarea flag-urilor (ajunge la validarea țintei,
+            # care eșuează offline pe o țintă invalidă, înainte de orice descărcare/ștergere).
+            res = run("--version=not-a-version", "--non-interactive", "--yes")
+            self.assertEqual(res.returncode, 1, res.stderr)
+            self.assertIn("Versiune necunoscută: 'not-a-version'", res.stderr)
+            self.assertTrue((work / "install.sh").is_file())
 
     def test_version_switch_accepts_any_semver_tag(self) -> None:
         # #84 + #99: acceptă atât vX.Y.Z (ex. v0.0.3), cât și vX.Y (ex. v0.1).
