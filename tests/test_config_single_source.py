@@ -7,6 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from dotenv import dotenv_values
+
+from security.env import read_env_values
+
 from providers.groq import DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_MODEL, GroqConfig
 from security.config import (
     DEFAULT_COOLDOWN_SECONDS,
@@ -155,6 +159,23 @@ class ConfigSingleSourceTests(unittest.TestCase):
             commands_doc = (ROOT_DIR / "commands" / "README.md").read_text(encoding="utf-8")
             self.assertIn("`providers/groq.env` (global", commands_doc)
             self.assertIn("`providers/openrouter.env` limitează separat", commands_doc)
+
+    def test_read_env_values_inline_comments_match_dotenv(self) -> None:
+        # #134: comentariul inline după o valoare între ghilimele nu trebuie să lase ghilimelele în valoare.
+        content = (
+            'KEY="val" # comment\n'
+            "UNQUOTED=plain # comment\n"
+            "HASH_IN_QUOTES='a#b' # comment\n"
+            'ESCAPED="a\\"#b" # comment\n'
+            'export EXPORTED="val"#comment\n'
+            'MAX_INPUT_CHARS="4000" # limit\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / ".env"
+            env_file.write_text(content, encoding="utf-8")
+            self.assertEqual(read_env_values(env_file), dict(dotenv_values(env_file)))
+            self.assertEqual(read_env_values(env_file)["KEY"], "val")
+            self.assertEqual(read_env_values(env_file)["MAX_INPUT_CHARS"], "4000")
 
 
 if __name__ == "__main__":
