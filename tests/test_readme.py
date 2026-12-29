@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import unittest
 from pathlib import Path
 
@@ -10,10 +12,12 @@ from commands import dispatch
 from providers import fallback
 from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_MODEL
 from providers.openrouter import DEFAULT_FREE_MODELS, DEFAULT_MODEL as OPENROUTER_MODEL
-from security.resource_guards import RATE_LIMIT_MESSAGE, TIMEOUT_MESSAGE
+from security.config import WARN_MAX_OUTPUT_TOKENS
+from security.resource_guards import Cooldown, RATE_LIMIT_MESSAGE, ResourceLimits, TIMEOUT_MESSAGE
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 README = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+COMMANDS_README = (ROOT_DIR / "commands" / "README.md").read_text(encoding="utf-8")
 
 
 class ReadmeDriftTests(unittest.TestCase):
@@ -26,8 +30,14 @@ class ReadmeDriftTests(unittest.TestCase):
     def test_commands_match_registered_metadata(self) -> None:
         self.assertIn("| `!help` |", README)
         self.assertIn("| `!check` |", README)
+        self.assertIn("| `!task <cerere>` |", README)
         self.assertIn("| `!update-llms` |", README)
         self.assertIn("| `!github <cerere>` |", README)
+        # #139: MAX_OUTPUT_TOKENS e validat în cod, nu doar menționat.
+        validator = (ROOT_DIR / "tests" / "check_config.py").read_text(encoding="utf-8")
+        self.assertIn('"MAX_OUTPUT_TOKENS"', validator)
+        self.assertIn("MIN_MAX_OUTPUT_TOKENS", validator)
+        self.assertIn(f"`{WARN_MAX_OUTPUT_TOKENS}`", README)
         # #109/#111: fallback-ul agy e pe !github, nu o promisiune viitoare pe !task.
         self.assertNotIn("`agy` va fi adăugat", README)
         self.assertIn(help_cmd.HELP_TITLE, README)
@@ -35,6 +45,34 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn("✅ OpenRouter: OK (...)", README)
         self.assertIn(help_cmd.ROLE_TITLE, README)
         self.assertIn(f"max. 3 bucăți de ≤ {dispatch.DISCORD_MAX_CHARS} caractere", README)
+
+    def test_commands_readme_matches_real_register_api(self) -> None:
+        # #145: exemplul și tabelul din commands/README.md trebuie să fie executabile.
+        for stale in (
+            "register_help(",
+            "register_check(",
+            "register_task(",
+            "register_github(",
+            "register_update_llms(",
+            "`agy` urmează în",
+        ):
+            self.assertNotIn(stale, COMMANDS_README)
+
+        for module in ("help", "check", "task", "github", "update_llms"):
+            imported = importlib.import_module(f"commands.{module}")
+            self.assertTrue(callable(getattr(imported, "register", None)))
+            self.assertIn(f"from commands import {module} as {module}_cmd", COMMANDS_README)
+            self.assertIn(f"{module}_cmd.register(", COMMANDS_README)
+
+        spec = importlib.util.spec_from_file_location(
+            "discord_agent_readme", ROOT_DIR / "discord-agent.py"
+        )
+        assert spec is not None and spec.loader is not None
+        agent_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent_module)
+        registry = agent_module.build_command_registry("", ResourceLimits(), Cooldown(0))
+        for name in registry.list_names():
+            self.assertIn(f"| `!{name}", README)
 
     def test_provider_order_and_models_match_code(self) -> None:
         self.assertEqual(fallback.PROVIDER_ORDER, ("openrouter", "groq"))
