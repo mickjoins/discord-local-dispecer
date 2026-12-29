@@ -39,6 +39,16 @@ class ProviderResponse:
     model: str = ""
 
 
+def max_retry_after(*items: float | ProviderResponse | None) -> float | None:
+    """Păstrează cel mai mare `retry_after` dintr-o secvență de încercări (#133)."""
+    values: list[float] = []
+    for item in items:
+        value = item.retry_after if isinstance(item, ProviderResponse) else item
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            values.append(float(value))
+    return max(values) if values else None
+
+
 def load_system_prompt(role_path: Path | str = ROLE_FILE) -> str:
     """System prompt din rol_agent.info, cu fallback sigur dacă e gol/lipsă."""
     try:

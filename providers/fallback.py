@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 
-from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
+from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse, max_retry_after
 from providers import groq, openrouter
 from security.config import DEFAULT_TIMEOUT_SECONDS
 from security.resource_guards import TIMEOUT_MESSAGE
@@ -43,6 +44,7 @@ async def generate(prompt: str, *, budget_seconds: float = FALLBACK_BUDGET_SECON
 
 async def _generate(prompt: str) -> ProviderResponse:
     last: ProviderResponse | None = None
+    retry_after: float | None = None
     saw_configured = False
     for name in PROVIDER_ORDER:
         result = await _call(name, prompt)
@@ -55,6 +57,7 @@ async def _generate(prompt: str) -> ProviderResponse:
             continue
         saw_configured = True
         last = result
+        retry_after = max_retry_after(retry_after, result.retry_after)
         logger.warning(
             "Provider %s a eșuat (%s); încerc fallback.",
             name,
@@ -63,7 +66,7 @@ async def _generate(prompt: str) -> ProviderResponse:
 
     if last is None or (not saw_configured and last.error == PROVIDER_NOT_CONFIGURED_MESSAGE):
         return ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE)
-    return last
+    return replace(last, retry_after=retry_after)
 
 
 async def close_clients() -> None:

@@ -18,7 +18,7 @@ from commands.registry import Command, CommandRegistry
 from providers.groq import ProviderResponse
 from providers.openrouter import DEFAULT_FREE_MODELS
 from security.redaction import REDACTED, SecretRegistry
-from security.resource_guards import Cooldown
+from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown
 
 FAKE_KEY = "gsk_FAKEKEY123456789012345678901234567890"
 FAKE_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBB.CCCCCCCCCCCCCCCCCCCCCCCCCCC"
@@ -390,6 +390,31 @@ class CheckCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("❌ OpenRouter: eșec (", reply)
         self.assertIn("❌ Groq: eșec (", reply)
         self.assertIn("💬 Răspuns de test:", reply)
+
+    async def test_check_all_providers_429_extends_cooldown(self) -> None:
+        def rate_limited(prompt: str) -> ProviderResponse:
+            return ProviderResponse(
+                ok=False,
+                error=RATE_LIMIT_MESSAGE,
+                status_code=429,
+                retry_after=30.0,
+                provider="openrouter",
+            )
+
+        async def fake_openrouter(prompt: str) -> ProviderResponse:
+            return rate_limited(prompt)
+
+        async def fake_groq(prompt: str) -> ProviderResponse:
+            return rate_limited(prompt)
+
+        self._register({"openrouter": fake_openrouter, "groq": fake_groq})
+        cmd = self.registry.get("check")
+        first = await cmd.handler("!check")
+        self.assertIn("❌ OpenRouter: eșec (", first)
+        self.assertIn("❌ Groq: eșec (", first)
+        self.assertIn("💬 Răspuns de test:", first)
+        second = await cmd.handler("!check")
+        self.assertEqual(second, "")
 
     async def test_check_cooldown_blocks_second_call(self) -> None:
         calls = 0

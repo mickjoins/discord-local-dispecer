@@ -95,6 +95,20 @@ class FallbackProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result.provider, "groq")
 
+    async def test_groq_failure_keeps_earlier_429_retry_after(self) -> None:
+        or_fail = ProviderResponse(
+            ok=False, error=RATE_LIMIT_MESSAGE, status_code=429, retry_after=5.0, provider="openrouter"
+        )
+        groq_fail = ProviderResponse(
+            ok=False, error="⚠️ Eroare temporară.", status_code=503, provider="groq"
+        )
+        or_patch, groq_patch = self._patch(or_result=or_fail, groq_result=groq_fail)
+        with or_patch, groq_patch:
+            result = await fallback.generate("salut")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status_code, 503)
+        self.assertEqual(result.retry_after, 5.0)
+
     async def test_all_providers_unconfigured_returns_not_configured(self) -> None:
         not_cfg = ProviderResponse(ok=False, error=PROVIDER_NOT_CONFIGURED_MESSAGE)
         or_patch, groq_patch = self._patch(or_result=not_cfg, groq_result=not_cfg)

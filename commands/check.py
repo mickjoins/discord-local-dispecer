@@ -15,7 +15,7 @@ from typing import Awaitable, Callable
 
 from commands.dispatch import DispatchResult, dispatch_message
 from commands.registry import Command, CommandRegistry
-from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse
+from providers.base import PROVIDER_NOT_CONFIGURED_MESSAGE, ProviderResponse, max_retry_after
 from providers.fallback import PROVIDER_ORDER
 from providers.groq import DEFAULT_FALLBACK_MODELS, ENV_FILE as GROQ_ENV, GroqConfig
 from providers.openrouter import (
@@ -121,9 +121,17 @@ async def _probe_all(
     if winner_text:
         lines.append(winner_text)
 
+    all_failed = all(not response.ok for response, _ in results.values())
     return ProviderResponse(
         ok=True,
         text="\n".join(lines),
+        # Raportul ajunge pe Discord; retry_after e propagat către cooldown
+        # prin dispatch_message, exact ca la mesajele normale (#133).
+        retry_after=(
+            max_retry_after(*(response.retry_after for response, _ in results.values()))
+            if all_failed
+            else None
+        ),
         provider="fallback",
         model="multi",
     )

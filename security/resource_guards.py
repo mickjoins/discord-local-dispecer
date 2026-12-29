@@ -10,6 +10,8 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from security.config import (
@@ -124,21 +126,54 @@ def extract_status_code(exc_or_response: object) -> int | None:
     return status if isinstance(status, int) else None
 
 
-def extract_retry_after(exc_or_response: object) -> float | None:
-    """Extrage ``retry-after`` (secunde) dintr-o excepție sau un response HTTP."""
-    response = getattr(exc_or_response, "response", exc_or_response)
-    headers = getattr(response, "headers", None)
+def _get_header(headers: object, name: str) -> str | None:
+    """Citește un header case-insensitive, inclusiv din dict-uri simple."""
     get_header = getattr(headers, "get", None)
-    if not callable(get_header):
-        return None
-    raw = get_header("retry-after")
-    if raw is None:
+    if callable(get_header):
+        try:
+            raw = get_header(name)
+        except Exception:
+            raw = None
+        if raw is not None:
+            return str(raw)
+    if isinstance(headers, dict):
+        for key, value in headers.items():
+            if isinstance(key, str) and key.lower() == name.lower():
+                return str(value)
+    return None
+
+
+def _parse_retry_after(raw: str) -> float | None:
+    text = str(raw).strip()
+    if not text:
         return None
     try:
-        value = float(str(raw).strip())
+        value = float(text)
     except ValueError:
+        try:
+            parsed = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if parsed is None:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        value = (parsed - datetime.now(timezone.utc)).total_seconds()
+    if value <= 0.0:
         return None
-    return value if 0.0 <= value <= MAX_BACKOFF_SECONDS else None
+    return min(value, MAX_BACKOFF_SECONDS)
+
+
+def extract_retry_after(exc_or_response: object) -> float | None:
+    """Extrage ``retry-after`` (secunde, clat la 60) dintr-o excepție sau response HTTP."""
+    response = getattr(exc_or_response, "response", exc_or_response)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    raw = _get_header(headers, "retry-after")
+    if raw is None:
+        return None
+    return _parse_retry_after(raw)
 
 
 def safe_error_message(

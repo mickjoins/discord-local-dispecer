@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -165,6 +167,27 @@ class ResourceGuardsTests(unittest.TestCase):
         self.assertEqual(extract_retry_after(response), 3.0)
         self.assertIsNone(extract_retry_after(SimpleNamespace(response=None)))
         self.assertIsNone(extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={}))))
+        # #133: lookup case-insensitive, clamp la 60s și suport pentru HTTP-date.
+        self.assertEqual(
+            extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={"Retry-After": "9"}))),
+            9.0,
+        )
+        self.assertEqual(
+            extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={"Retry-After": "120"}))),
+            60.0,
+        )
+        future = datetime.now(timezone.utc) + timedelta(seconds=45)
+        date_header = format_datetime(future, usegmt=True)
+        self.assertAlmostEqual(
+            extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={"Retry-After": date_header}))),
+            45.0,
+            delta=2.0,
+        )
+        past = datetime.now(timezone.utc) - timedelta(seconds=30)
+        past_header = format_datetime(past, usegmt=True)
+        self.assertIsNone(
+            extract_retry_after(SimpleNamespace(response=SimpleNamespace(headers={"Retry-After": past_header})))
+        )
 
     def test_safe_error_messages_are_friendly_and_secret_free(self) -> None:
         self.assertEqual(safe_error_message(TimeoutError(), status_code=None), TIMEOUT_MESSAGE)
