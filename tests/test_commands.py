@@ -88,6 +88,15 @@ class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
             reply = await cmd.handler("!github clone repo X")
         self.assertIn("Niciun CLI configurat", reply)
 
+    async def test_github_early_returns_respect_cooldown(self) -> None:
+        # #138: folosirea greșită / CLI lipsă nu ocolesc cooldown-ul.
+        self.cooldown = Cooldown(2.0)
+        cmd = self._register()
+        self.assertIn("Folosire", await cmd.handler("!github"))
+        self.assertEqual(await cmd.handler("!github"), "")
+        with patch("commands.github.find_cli", return_value=None):
+            self.assertEqual(await cmd.handler("!github clone repo X"), "")
+
     async def test_github_builds_prompt_and_redacts_output(self) -> None:
         prompts: list[str] = []
 
@@ -211,6 +220,15 @@ class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
         reply = await cmd.handler("!help")
         self.assertNotIn(FAKE_KEY, reply)
         self.assertIn(REDACTED, reply)
+
+    async def test_help_respects_cooldown(self) -> None:
+        # #138: !help nu trece prin dispatch_message, dar aplică aceeași gardă.
+        cooldown = Cooldown(2.0)
+        register_help(self.registry, self.role_text, secrets=self.secrets, cooldown=cooldown)
+        cmd = self.registry.get("help")
+        assert cmd is not None
+        self.assertIn("🤖 **Comenzi active:**", await cmd.handler("!help"))
+        self.assertEqual(await cmd.handler("!help"), "")
 
 
 class CheckCommandTests(unittest.IsolatedAsyncioTestCase):

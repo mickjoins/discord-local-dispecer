@@ -73,7 +73,7 @@ def build_command_registry(
 ) -> CommandRegistry:
     """Construiește registry-ul cu !help, !check, !task, !github și !update-llms (#105, #107, #111)."""
     registry = CommandRegistry()
-    register_help(registry, role_text, secrets=secrets)
+    register_help(registry, role_text, secrets=secrets, cooldown=cooldown)
     register_github(
         registry,
         role_text=role_text,
@@ -187,6 +187,8 @@ class AgentHandler:
             word = parts[0] if parts else ""
             cmd = self.registry.get(word.lower())
             if cmd is None:
+                if not self.cooldown.allow():
+                    return
                 await self._send_replies(
                     message.channel,
                     (f"⚠️ Comandă necunoscută: `!{word}`. Folosește `!help`.",),

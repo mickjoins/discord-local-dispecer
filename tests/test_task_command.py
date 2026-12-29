@@ -285,6 +285,17 @@ class TaskCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("!task <cerere>", reply)
         self.assertFalse(called)
 
+    async def test_task_empty_prompt_respects_cooldown(self) -> None:
+        # #138: prompt gol nu ocolește cooldown-ul prin returnare timpurie.
+        async def fake_opencode(prompt: str) -> ProviderResponse:
+            return ProviderResponse(ok=True, text="nu trebuie apelat")
+
+        self._register(fake_opencode)
+        cmd = self.registry.get("task")
+        assert cmd is not None
+        self.assertIn("!task <cerere>", await cmd.handler("!task"))
+        self.assertEqual(await cmd.handler("!task altceva"), "")
+
     async def test_task_cooldown_blocks_second_call(self) -> None:
         calls = 0
 

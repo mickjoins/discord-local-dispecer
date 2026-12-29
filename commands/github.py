@@ -153,8 +153,13 @@ def register(
         parts = content.split(None, 1)
         prompt = parts[1].strip() if len(parts) > 1 else ""
         if not prompt:
+            # #138: returnări timpurii fără dispatch_message → aplică aceeași gardă de cooldown.
+            if not cooldown.allow():
+                return ""
             return "⚠️ Folosire: `!github <prompt>`"
         if provider_call is None and not any(find_cli(name) for name in active_chain):
+            if not cooldown.allow():
+                return ""
             return "⚠️ Niciun CLI configurat nu este instalat; rulează install.sh (sau verifică TASK_PROVIDERS)."
 
         async def github_provider(raw_prompt: str) -> ProviderResponse:

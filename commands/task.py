@@ -236,6 +236,9 @@ def register(
         parts = content.split(None, 1)
         prompt = parts[1].strip() if len(parts) > 1 else ""
         if not prompt:
+            # #138: returnare timpurie fără dispatch_message → aplică aceeași gardă de cooldown.
+            if not cooldown.allow():
+                return ""
             return "⚠️ Folosește `!task <cerere>`, ex: `!task creează un issue pentru bugul X`."
 
         async def task_provider(raw_prompt: str) -> ProviderResponse:
