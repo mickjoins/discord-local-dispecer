@@ -9,6 +9,7 @@ redacție și paginare). Mesajele normale nu se schimbă.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shutil
 import time
@@ -39,6 +40,112 @@ def _provider_label(name: str) -> str:
 
 def _fallback_order_line() -> str:
     return "🔁 Ordine fallback: " + " → ".join(_provider_label(n) for n in PROVIDER_ORDER)
+
+
+async def _gh_auth() -> str:
+    """Autentificare `gh`: returnează contul sau 'neautentificat' / 'neinstalat'."""
+    if not shutil.which("gh"):
+        return "neinstalat"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "gh", "auth", "status",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+    except (OSError, asyncio.TimeoutError):
+        return "neautentificat"
+    if proc.returncode != 0:
+        return "neautentificat"
+    text = stdout.decode("utf-8", "replace")
+    for line in text.splitlines():
+        if "account" in line.lower():
+            token = line.split("account", 1)[-1].strip()
+            name = token.split()[0] if token.split() else "?"
+            return f"autentificat ({name})"
+    return "autentificat"
+
+
+async def _gh_quota() -> str:
+    """Cotă API `gh` (core): 'used/limit' sau 'necunoscută'."""
+    if not shutil.which("gh"):
+        return "necunoscută"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "gh", "api", "rate_limit",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+    except (OSError, asyncio.TimeoutError):
+        return "necunoscută"
+    if proc.returncode != 0:
+        return "necunoscută"
+    try:
+        data = json.loads(stdout.decode("utf-8", "replace"))
+        core = data.get("resources", {}).get("core", {})
+        used = core.get("used", 0)
+        limit = core.get("limit", 0)
+        return f"{used}/{limit}"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "necunoscută"
+
+
+async def _agy_auth() -> str:
+    """Autentificare `agy`: returnează starea sau 'neinstalat' / 'neautentificat'."""
+    binary = find_cli("agy")
+    if not binary:
+        return "neinstalat"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            binary, "auth", "status",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+    except (OSError, asyncio.TimeoutError):
+        return "neautentificat"
+    if proc.returncode != 0:
+        return "neautentificat"
+    text = stdout.decode("utf-8", "replace")
+    for line in text.splitlines():
+        if "account" in line.lower() or "logged" in line.lower():
+            return "autentificat"
+    return "autentificat"
+
+
+async def _agy_quota() -> str:
+    """Cotă `agy`: valoare citită sau 'necunoscută'."""
+    binary = find_cli("agy")
+    if not binary:
+        return "necunoscută"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            binary, "rate_limit",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
+    except (OSError, asyncio.TimeoutError):
+        return "necunoscută"
+    if proc.returncode != 0:
+        return "necunoscută"
+    value = stdout.decode("utf-8", "replace").strip()
+    return value or "necunoscută"
+
+
+async def _cli_detail(name: str) -> str:
+    """Stare detaliată pentru un CLI: binar + autentificare + cotă."""
+    if name == "gh":
+        auth = await _gh_auth()
+        quota = await _gh_quota()
+        return f"gh: {auth}, cotă {quota}"
+    if name == "agy":
+        auth = await _agy_auth()
+        quota = await _agy_quota()
+        return f"agy: {auth}, cotă {quota}"
+    binary = find_cli(name)
+    return f"{name}: {'instalat' if binary else 'neinstalat'}"
 
 
 def _provider_config(name: str) -> tuple[str, str, str]:
@@ -119,11 +226,11 @@ async def _probe_all(
 
     lines.extend([""] + _config_section())
 
-    cli_parts = []
-    for name in ("opencode", "kilo", "agy"):
-        cli_parts.append(f"{name} {'✅' if find_cli(name) else '❌'}")
-    cli_parts.append(f"gh {'✅' if shutil.which('gh') else '❌'}")
-    lines.append("🛠️ CLI: " + " | ".join(cli_parts))
+    cli_details = await asyncio.gather(
+        *(_cli_detail(name) for name in ("gh", "agy", "opencode", "kilo"))
+    )
+    lines.append("🛠️ CLI-uri:")
+    lines.extend(f"  • {detail}" for detail in cli_details)
 
     lines.extend(["", "🛡️ Securitate: allowlist strict, redacție secrete, gărzi de resurse", f"   • Cooldown: {cooldown_seconds}s", f"   • Input max: {max_input_chars} caractere", "", "💬 Răspuns de test:"])
     if winner_text:
