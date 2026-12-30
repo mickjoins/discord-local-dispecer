@@ -36,8 +36,8 @@ GithubProvider = Callable[..., Awaitable[ProviderResponse]]
 
 
 def github_chain(main_env: Path = MAIN_ENV) -> tuple[str, ...]:
-    """Providerii din `TASK_PROVIDERS` (#110) + `agy` ca fallback final (#106, #109)."""
-    return load_task_chain(main_env) + ("agy",)
+    """Providerii din `TASK_PROVIDERS` (#110) + `agy` ca fallback final (#106, #109, #224)."""
+    return tuple(dict.fromkeys(load_task_chain(main_env) + ("agy",)))
 
 
 async def run_agy(
