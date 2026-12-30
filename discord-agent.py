@@ -22,7 +22,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import contextvars
 import discord
 from dotenv import dotenv_values
 
@@ -30,7 +29,7 @@ from commands.check import register as register_check
 from commands.dispatch import dispatch_message, split_for_discord
 from commands.help import register as register_help
 from commands.github import register as register_github
-from commands.heal import register as register_heal
+from commands.heal import HEAL_CHANNEL, register as register_heal
 from commands.registry import Command, CommandRegistry
 from commands.task import LIMITS_STATE_FILE, CliLimitRegistry, register as register_task
 from commands.update_llms import register as register_update_llms
@@ -126,8 +125,6 @@ def build_command_registry(
 def _none_mentions() -> discord.AllowedMentions:
     return discord.AllowedMentions.none()
 
-
-HEAL_CHANNEL = contextvars.ContextVar("heal_channel", default=None)
 
 class AgentHandler:
     """Logica mesajelor agentului, testabilă fără un client Discord real."""

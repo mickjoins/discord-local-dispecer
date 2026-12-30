@@ -36,7 +36,7 @@ class FakeChannel:
         self.type = SimpleNamespace(name="text")
         self.sent: list[str] = []
 
-    async def send(self, content: str, allowed_mentions=None) -> None:
+    async def send(self, content: str, allowed_mentions=None, suppress_embeds: bool = False) -> None:
         self.sent.append(content)
 
     @asynccontextmanager
@@ -51,11 +51,11 @@ class FlakyChannel(FakeChannel):
         self.error = error
         self.attempts = 0
 
-    async def send(self, content: str, allowed_mentions=None) -> None:
+    async def send(self, content: str, allowed_mentions=None, suppress_embeds: bool = False) -> None:
         self.attempts += 1
         if self.attempts == self.fail_at:
             raise self.error
-        await super().send(content, allowed_mentions=allowed_mentions)
+        await super().send(content, allowed_mentions=allowed_mentions, suppress_embeds=suppress_embeds)
 
 
 class FailingTypingChannel(FakeChannel):
