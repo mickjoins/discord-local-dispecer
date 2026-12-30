@@ -111,6 +111,38 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(bad_name=bad_name), self.assertRaises(ValueError):
                 repo_create_args(bad_name)
 
+    def test_commit_push_rejects_refspecs_and_unsafe_remotes(self) -> None:
+        # #234: doar nume simple de ramură/remote, fără refspec-uri sau force-push.
+        actions = commit_push_commands(
+            "fix: x", ["README.md"], remote="upstream", branch="fix/issue-234-branch-validation"
+        )
+        self.assertEqual(
+            actions[-1],
+            ("git", "push", "upstream", "fix/issue-234-branch-validation"),
+        )
+        bad_refs = (
+            "+HEAD:refs/heads/main",
+            "HEAD:refs/tags/v0.1",
+            "main@{0}",
+            "a..b",
+            "a//b",
+            "main/",
+            "a.lock",
+            "-force",
+            "/main",
+            ".hidden",
+            "a b",
+            "a;rm -rf /",
+            "https://example.com/repo.git",
+            "../../outside",
+            "",
+        )
+        for bad in bad_refs:
+            with self.subTest(field="branch", bad=bad), self.assertRaises(ValueError):
+                commit_push_commands("fix: x", ["README.md"], branch=bad)
+            with self.subTest(field="remote", bad=bad), self.assertRaises(ValueError):
+                commit_push_commands("fix: x", ["README.md"], remote=bad)
+
     def test_cli_rejects_invalid_input_without_calling_gh(self) -> None:
         import subprocess
 
@@ -123,7 +155,11 @@ class GitHubToolsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("title", proc.stdout)
 
         for args in (("repo-clone", "--repo", "owner/name", "--dest", "../escape"),
-                     ("repo-create", "--name=-bad")):
+                     ("repo-create", "--name=-bad"),
+                     ("commit-push", "--message", "x", "--path", "README.md",
+                      "--branch", "+HEAD:refs/heads/main"),
+                     ("commit-push", "--message", "x", "--path", "README.md",
+                      "--remote", "../../outside")):
             with self.subTest(args=args):
                 proc = subprocess.run(
                     [sys.executable, str(ROOT_DIR / "tools" / "github.py"), *args],

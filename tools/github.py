@@ -30,6 +30,8 @@ from security.redaction import SecretRegistry, friendly_error_message
 GH_TIMEOUT_SECONDS = 60.0
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+# #234: nume simplu de ramură/remote — nu refspec-uri (`:`), force-push (`+`) sau URL-uri.
+REF_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/-]{0,99}$")
 logger = logging.getLogger("discord_bridge.tools.github")
 
 
@@ -44,6 +46,18 @@ def _require_text(value: str, label: str) -> str:
     if not text:
         raise ValueError(f"{label} nu poate fi gol.")
     return text
+
+
+def _validate_ref_name(value: str, label: str) -> str:
+    clean = _require_text(value, label)
+    if (
+        not REF_NAME_RE.fullmatch(clean)
+        or ".." in clean
+        or "//" in clean
+        or clean.endswith(("/", ".", ".lock"))
+    ):
+        raise ValueError(f"{label} invalid.")
+    return clean
 
 
 def resolve_cwd(cwd: str | None, *, root: Path = ROOT_DIR) -> Path:
@@ -165,13 +179,10 @@ def commit_push_commands(
         if not resolved.is_relative_to(base):
             raise ValueError("Path în afara rădăcinii proiectului.")
         safe_paths.append(path.as_posix())
-    if remote.startswith("-") or any(ch.isspace() for ch in remote):
-        raise ValueError("remote invalid.")
-    push = ("git", "push", remote)
-    if branch:
-        if branch.startswith("-") or any(ch.isspace() for ch in branch):
-            raise ValueError("branch invalid.")
-        push += (branch,)
+    safe_remote = _validate_ref_name(remote, "remote")
+    push = ("git", "push", safe_remote)
+    if branch is not None:
+        push += (_validate_ref_name(branch, "branch"),)
     return (
         ("git", "add", "--", *safe_paths),
         ("git", "commit", "-m", text, "--", *safe_paths),
