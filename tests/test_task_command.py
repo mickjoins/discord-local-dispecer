@@ -537,8 +537,9 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.provider, "kilo")
         self.assertIn(REDACTED, result.text)
         self.assertNotIn(FAKE_KEY, result.text)
-        self.assertEqual(argv_seen[0][1:3], ("run", "--auto"))
-        self.assertEqual(argv_seen[0][3], "prompt")
+        # #218: ieșirea JSON e cerută explicit pentru curățarea output-ului CLI.
+        self.assertEqual(argv_seen[0][1:5], ("run", "--format", "json", "--auto"))
+        self.assertEqual(argv_seen[0][5], "prompt")
 
 
 class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
