@@ -12,7 +12,7 @@ from commands import dispatch
 from providers import fallback
 from providers.groq import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL as GROQ_MODEL
 from providers.openrouter import DEFAULT_FREE_MODELS, DEFAULT_MODEL as OPENROUTER_MODEL
-from security.config import WARN_MAX_OUTPUT_TOKENS
+from security.config import DEFAULT_TASK_PROVIDERS, WARN_MAX_OUTPUT_TOKENS
 from security.resource_guards import Cooldown, RATE_LIMIT_MESSAGE, ResourceLimits, TIMEOUT_MESSAGE
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -41,8 +41,13 @@ class ReadmeDriftTests(unittest.TestCase):
         self.assertIn('"MAX_OUTPUT_TOKENS"', validator)
         self.assertIn("MIN_MAX_OUTPUT_TOKENS", validator)
         self.assertIn(f"`{WARN_MAX_OUTPUT_TOKENS}`", README)
-        # #109/#111: fallback-ul agy e pe !github, nu o promisiune viitoare pe !task.
+        # #109/#111/#224: agy e fallback final atât pe !github, cât și pe !task.
         self.assertNotIn("`agy` va fi adăugat", README)
+        # #224: defaultul TASK_PROVIDERS (cu agy) e sincronizat în .env.example și documentație.
+        default_chain = ",".join(DEFAULT_TASK_PROVIDERS)
+        self.assertIn(f"TASK_PROVIDERS={default_chain}", README)
+        self.assertIn(f"`{default_chain}`", COMMANDS_README)
+        self.assertIn(f"TASK_PROVIDERS={default_chain}", (ROOT_DIR / ".env.example").read_text(encoding="utf-8"))
         self.assertIn(help_cmd.HELP_TITLE, README)
         self.assertIn("🔁 Ordine fallback: OpenRouter → Groq", README)
         self.assertIn("✅ OpenRouter: OK (...)", README)

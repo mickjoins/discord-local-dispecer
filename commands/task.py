@@ -1,6 +1,6 @@
 """Comanda `!task` (#107, #108): rulează promptul de pe Discord prin agenți CLI.
 
-Lanț de fallback la limită zilnică: OpenCode → Kilo (`agy` e fallback final în `!github`, #109/#111).
+Lanț de fallback la limită zilnică: OpenCode → Kilo → `agy` (#109/#111/#224).
 Tool-urile GitHub sunt expuse în `tools/github.py` și apelate de agent prin
 `python tools/github.py ...` (gh/git cu argv validat, fără shell).
 """
@@ -474,8 +474,11 @@ async def run_task_chain(
     logger: logging.Logger | None = None,
     limit_registry: CliLimitRegistry | None = None,
 ) -> ProviderResponse:
-    """Rulează lanțul OpenCode → Kilo; sare peste CLI-urile cu limită activă (#214)."""
-    runners = {"opencode": run_opencode, "kilo": run_kilo}
+    """Rulează lanțul OpenCode → Kilo → agy; sare peste CLI-urile cu limită activă (#214, #224)."""
+    # Import local: commands.github depinde de commands.task, deci importul la nivel de modul ar fi circular.
+    from commands.github import run_agy
+
+    runners = {"opencode": run_opencode, "kilo": run_kilo, "agy": run_agy}
     rate_limited = False
     skipped_limited = False
     for provider in chain:

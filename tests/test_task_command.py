@@ -429,7 +429,8 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
         self.logger.handlers.clear()
 
     def test_chain_order_and_cli_detection(self) -> None:
-        self.assertEqual(TASK_CHAIN, ("opencode", "kilo"))
+        self.assertEqual(TASK_CHAIN, DEFAULT_TASK_PROVIDERS)
+        self.assertEqual(TASK_CHAIN, ("opencode", "kilo", "agy"))
         found = find_cli("opencode")
         if found is not None:
             self.assertIn("opencode", str(found))
@@ -456,6 +457,33 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.provider, "kilo")
         self.assertEqual(result.text, "kilo OK")
+
+    async def test_falls_back_to_agy_when_opencode_and_kilo_daily_limited(self) -> None:
+        # #224: după limita zilnică a lui opencode + kilo, !task continuă pe agy.
+        from unittest.mock import AsyncMock, patch
+
+        import commands.github as github_module
+        import commands.task as task_module
+
+        limited = ProviderResponse(ok=False, error="rate-limit", status_code=429)
+        ok_agy = ProviderResponse(ok=True, text="agy OK", provider="agy")
+        reg = CliLimitRegistry(None, secrets=self.secrets)
+        with patch.object(task_module, "run_opencode", AsyncMock(return_value=limited)) as oc, \
+             patch.object(task_module, "run_kilo", AsyncMock(return_value=limited)) as ki, \
+             patch.object(github_module, "run_agy", AsyncMock(return_value=ok_agy)) as agy:
+            result = await run_task_chain(
+                "prompt", secrets=self.secrets, logger=self.logger, limit_registry=reg
+            )
+
+        oc.assert_awaited_once()
+        ki.assert_awaited_once()
+        agy.assert_awaited_once()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.provider, "agy")
+        self.assertEqual(result.text, "agy OK")
+        self.assertTrue(reg.is_limited("opencode"))
+        self.assertTrue(reg.is_limited("kilo"))
+        self.assertFalse(reg.is_limited("agy"))
 
     async def test_no_fallback_when_opencode_succeeds_or_fails_non_rate_limit(self) -> None:
         from unittest.mock import AsyncMock, patch
@@ -493,6 +521,7 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_limited_returns_safe_rate_limit_via_command(self) -> None:
         from unittest.mock import AsyncMock, patch
 
+        import commands.github as github_module
         import commands.task as task_module
 
         limited = ProviderResponse(ok=False, error="rate-limit", status_code=429)
@@ -508,11 +537,13 @@ class TaskFallbackChainTests(unittest.IsolatedAsyncioTestCase):
         cmd = registry.get("task")
         assert cmd is not None
         with patch.object(task_module, "run_opencode", AsyncMock(return_value=limited)) as oc, \
-             patch.object(task_module, "run_kilo", AsyncMock(return_value=limited)) as ki:
+             patch.object(task_module, "run_kilo", AsyncMock(return_value=limited)) as ki, \
+             patch.object(github_module, "run_agy", AsyncMock(return_value=limited)) as agy:
             reply = await cmd.handler("!task ceva")
         self.assertEqual(reply, RATE_LIMIT_MESSAGE)
         oc.assert_awaited_once()
         ki.assert_awaited_once()
+        agy.assert_awaited_once()
 
     async def test_run_kilo_invokes_kilo_run_auto_and_redacts(self) -> None:
         from unittest.mock import patch
@@ -562,8 +593,9 @@ class TaskProviderConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parse_provider_list("  "), DEFAULT_TASK_PROVIDERS)
         self.assertEqual(parse_provider_list("kilo,opencode"), ("kilo", "opencode"))
         self.assertEqual(parse_provider_list("OpenCode, opencode , KILO"), ("opencode", "kilo"))
+        self.assertEqual(parse_provider_list("opencode, AGY"), ("opencode", "agy"))
         self.assertEqual(parse_provider_list("opencode"), ("opencode",))
-        self.assertEqual(parse_provider_list("unknown, agy"), DEFAULT_TASK_PROVIDERS)
+        self.assertEqual(parse_provider_list("unknown, ghost"), DEFAULT_TASK_PROVIDERS)
         self.assertEqual(parse_provider_list("opencode,unknown"), ("opencode",))
 
     def test_load_task_chain_reads_main_env(self) -> None:
@@ -835,6 +867,7 @@ class CliLimitRegistryTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_limited_returns_429_without_extending_global_cooldown(self) -> None:
         from unittest.mock import AsyncMock, patch
 
+        import commands.github as github_module
         import commands.task as task_module
 
         clock_box, clock = self._clock_box()
@@ -881,13 +914,16 @@ class CliLimitRegistryTests(unittest.IsolatedAsyncioTestCase):
         # Fără registry (comportament legacy), lanțul nu sare nimic preventiv.
         oc2 = AsyncMock(return_value=limited_ki)
         ki2 = AsyncMock(return_value=limited_ki)
+        agy2 = AsyncMock(return_value=limited_ki)
         with patch.object(task_module, "run_opencode", oc2), \
-             patch.object(task_module, "run_kilo", ki2):
+             patch.object(task_module, "run_kilo", ki2), \
+             patch.object(github_module, "run_agy", agy2):
             r_legacy = await run_task_chain("p")
             self.assertEqual(r_legacy.status_code, 429)
             self.assertIsNone(r_legacy.retry_after)
             oc2.assert_awaited_once()
             ki2.assert_awaited_once()
+            agy2.assert_awaited_once()
 
     async def test_run_opencode_rate_limit_preserves_reason_and_duration(self) -> None:
         from unittest.mock import patch

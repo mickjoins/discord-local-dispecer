@@ -18,6 +18,7 @@ from commands.registry import Command, CommandRegistry
 from commands.task import CliLimitRegistry
 from providers.groq import ProviderResponse
 from providers.openrouter import DEFAULT_FREE_MODELS
+from security.config import DEFAULT_TASK_PROVIDERS
 from security.redaction import REDACTED, SecretRegistry
 from security.resource_guards import RATE_LIMIT_MESSAGE, Cooldown
 
@@ -286,6 +287,8 @@ class GithubCommandTests(unittest.IsolatedAsyncioTestCase):
             env = Path(tmp) / ".env"
             env.write_text("TASK_PROVIDERS=kilo,agy\n", encoding="utf-8")
             self.assertEqual(github_chain(env), ("kilo", "agy"))
+            # #224: defaultul include deja agy, fără duplicare în lanțul !github.
+            self.assertEqual(github_chain(Path(tmp) / "missing.env"), DEFAULT_TASK_PROVIDERS)
 
 
 class HelpCommandTests(unittest.IsolatedAsyncioTestCase):
